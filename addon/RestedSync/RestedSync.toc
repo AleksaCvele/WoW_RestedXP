@@ -2,7 +2,7 @@
 ## Title: RestedSync
 ## Notes: Silently saves character rested XP data for the desktop Rested XP Tray Widget.
 ## Author: Community
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: RestedSyncDB
 
 RestedSync.lua

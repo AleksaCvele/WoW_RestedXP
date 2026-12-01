@@ -1,7 +1,7 @@
 {
   "name": "wow-forever-rested-tracker",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Free, open-source system-tray widget that tracks offline rested XP for all your World of Warcraft alts.",
   "license": "MIT",
   "type": "module",

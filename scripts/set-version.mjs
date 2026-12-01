@@ -26,8 +26,9 @@ edit("package-lock.json", (text) => {
   if (lock.packages?.[""]) lock.packages[""].version = version;
   return JSON.stringify(lock, null, 2) + "\n";
 });
-edit("src-tauri/Cargo.toml", (text) => text.replace(/(\[package\][^[]*?\nversion = ")[^"]+(")/, `$1${version}$2`));
+// \r?\n: a Windows checkout has CRLF line endings.
+edit("src-tauri/Cargo.toml", (text) => text.replace(/(\[package\][^[]*?\r?\nversion = ")[^"]+(")/, `$1${version}$2`));
 edit("src-tauri/Cargo.lock", (text) =>
-  text.replace(/(name = "wow-rested-tracker"\nversion = ")[^"]+(")/, `$1${version}$2`),
+  text.replace(/(name = "wow-rested-tracker"\r?\nversion = ")[^"]+(")/, `$1${version}$2`),
 );
 console.log(`\nNext: commit, then tag and push:  git tag v${version} && git push origin v${version}`);
