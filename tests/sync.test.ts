@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   describeSourcePath,
+  dropCharactersMissingFromSource,
   effectiveRank,
   flavorLabel,
   isRemoved,
@@ -61,6 +62,49 @@ describe("parseRestedSyncFile (file produced by the real addon)", () => {
     const out = parseRestedSyncFile("RestedSyncDB = {", WIN_PATH);
     expect(out.characters).toEqual([]);
     expect(out.error).toBeTruthy();
+  });
+});
+
+describe("WoW Forever first + last names", () => {
+  const entry = (fields: string) => `RestedSyncDB = {
+    ["Avendel-Sunward"] = { ${fields} ["class"] = "PALADIN", ["level"] = 10, ["maxXP"] = 7600, ["restedXP"] = 3000, ["timestamp"] = 1795825196 },
+  }`;
+
+  it("shows the full name and no realm", () => {
+    const [ch] = parseRestedSyncFile(entry(`["name"] = "Avendel Sunward",`), WIN_PATH).characters;
+    expect(ch.name).toBe("Avendel Sunward");
+    expect(ch.realm).toBe("");
+    expect(ch.key).toBe("_forever_|Avendel-Sunward");
+  });
+
+  it("keeps the same key as entries saved by RestedSync 1.0.0 (last name stored as realm)", () => {
+    const [old] = parseRestedSyncFile(entry(`["name"] = "Avendel", ["realm"] = "Sunward",`), WIN_PATH).characters;
+    expect(old.key).toBe("_forever_|Avendel-Sunward");
+
+    // Settings saved for the old entry stay attached when the new entry arrives.
+    const state = defaultState();
+    mergeCharacters(state, [old]);
+    state.prefs[old.key] = { ...state.prefs[old.key], wellRestedRank: 4, isTracked: true, portraitUrl: "" };
+    const [renamed] = parseRestedSyncFile(entry(`["name"] = "Avendel Sunward",`).replace("1795825196", "1795830000"), WIN_PATH).characters;
+    mergeCharacters(state, [renamed]);
+    expect(Object.keys(state.characters)).toEqual(["_forever_|Avendel-Sunward"]);
+    expect(state.characters["_forever_|Avendel-Sunward"].name).toBe("Avendel Sunward");
+    expect(effectiveRank(state, "_forever_|Avendel-Sunward")).toBe(4);
+  });
+
+  it("drops characters that are no longer in their file and keeps their settings", () => {
+    const state = defaultState();
+    const stale = { ...parseRestedSyncFile(entry(`["name"] = "Avendel",`), WIN_PATH).characters[0], key: "_forever_|Avendel Sunward-Sunward" };
+    const otherFile = { ...stale, key: "_classic_era_|Other-Realm", sourcePath: "C:/other/RestedSync.lua" };
+    mergeCharacters(state, [stale, otherFile]);
+    state.prefs[stale.key].wellRestedRank = 2;
+
+    const current = parseRestedSyncFile(entry(`["name"] = "Avendel Sunward",`), WIN_PATH).characters;
+    mergeCharacters(state, current);
+    dropCharactersMissingFromSource(state, WIN_PATH, current);
+
+    expect(Object.keys(state.characters).sort()).toEqual(["_classic_era_|Other-Realm", "_forever_|Avendel-Sunward"]);
+    expect(state.prefs[stale.key].wellRestedRank).toBe(2);
   });
 
   it("ignores files without RestedSyncDB", () => {

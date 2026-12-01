@@ -6,7 +6,7 @@ import { classIconSvg, icon } from "./icons";
 import { computeRested, formatAgo, formatDuration, formatPct, type RestedStatus } from "./math";
 import { describeSourcePath, effectiveRank, flavorLabel, isRemoved, prefsFor } from "./sync";
 import type { OsName } from "./platform";
-import type { AppState, CharacterPrefs, DetectedFile, SyncedCharacter } from "./types";
+import type { AppState, CharacterPrefs, DetectedFile, SortMode, SyncedCharacter } from "./types";
 import { classInfo, genderLabel, raceInfo } from "./wow";
 
 export interface FileStatus {
@@ -61,26 +61,65 @@ export function buildViews(state: AppState, nowSec: number): CharView[] {
   return views;
 }
 
-/** Roster order: tracked leveling characters, then max-level ones, then untracked. */
-export function sortViews(views: CharView[], autoSort: boolean): CharView[] {
+const byName = (a: CharView, b: CharView) => a.ch.name.localeCompare(b.ch.name) || a.ch.realm.localeCompare(b.ch.realm);
+
+/**
+ * Roster order.
+ * "rested": tracked leveling characters (most rested first), then max-level ones, then untracked.
+ * "manual": the user's custom order; characters that aren't in it yet go last, by name.
+ */
+export function sortViews(views: CharView[], mode: SortMode, order: readonly string[] = []): CharView[] {
+  if (mode === "manual") {
+    const pos = new Map(order.map((key, i) => [key, i]));
+    return [...views].sort((a, b) => {
+      const pa = pos.get(a.ch.key);
+      const pb = pos.get(b.ch.key);
+      if (pa !== undefined && pb !== undefined) return pa - pb;
+      if (pa !== undefined) return -1;
+      if (pb !== undefined) return 1;
+      return byName(a, b);
+    });
+  }
   const group = (v: CharView) => (!v.prefs.isTracked ? 2 : v.ch.isMaxLevel ? 1 : 0);
   return [...views].sort((a, b) => {
     const g = group(a) - group(b);
     if (g !== 0) return g;
-    if (autoSort && group(a) === 0) {
+    if (group(a) === 0) {
       const d = b.status.currentPct - a.status.currentPct;
       if (Math.abs(d) > 1e-9) return d;
     }
-    return a.ch.name.localeCompare(b.ch.name) || a.ch.realm.localeCompare(b.ch.realm);
+    return byName(a, b);
   });
 }
 
+/**
+ * Puts the characters that were just reordered on screen (`visibleOrder`) into the full
+ * custom order (`fullOrder`), keeping hidden characters where they were: the slots the
+ * visible characters occupied are refilled in their new order.
+ */
+export function mergeVisibleOrder(fullOrder: readonly string[], visibleOrder: readonly string[]): string[] {
+  const visible = new Set(visibleOrder);
+  const queue = [...visibleOrder];
+  const merged = fullOrder.map((key) => (visible.has(key) ? queue.shift()! : key));
+  return [...merged, ...queue]; // visible keys that weren't in fullOrder yet
+}
+
 export function visibleViews(state: AppState, views: CharView[]): CharView[] {
-  const { hideUntracked, hideMaxLevel, autoSort } = state.settings.behavior;
+  const { hideUntracked, hideMaxLevel, sortMode } = state.settings.behavior;
   return sortViews(
     views.filter((v) => !(hideUntracked && !v.prefs.isTracked) && !(hideMaxLevel && v.ch.isMaxLevel)),
-    autoSort,
+    sortMode,
+    state.settings.characterOrder,
   );
+}
+
+/** Extra attributes and the grip handle for cards/rows while custom order is on. */
+function sortableAttrs(state: AppState, ch: SyncedCharacter): { attrs: string; grip: string } {
+  if (state.settings.behavior.sortMode !== "manual") return { attrs: "", grip: "" };
+  return {
+    attrs: ` data-sortable tabindex="0" aria-roledescription="sortable item" aria-label="${esc(ch.name)}. Drag, or press Alt and the arrow keys, to move."`,
+    grip: `<span class="grip" data-grip aria-hidden="true">${icon("grip")}</span>`,
+  };
 }
 
 export function summary(views: CharView[]): { maxed: number; total: number; next?: CharView } {
@@ -221,7 +260,9 @@ function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, mul
       </div>`;
   }
 
-  return `<article class="${classes}" style="--cc:${info.color}" data-key="${esc(ch.key)}" title="${esc(who)}">
+  const sortable = sortableAttrs(state, ch);
+  return `<article class="${classes}" style="--cc:${info.color}" data-key="${esc(ch.key)}" title="${esc(who)}"${sortable.attrs}>
+    ${sortable.grip}
     ${avatarHtml(state, ui, ch, prefs, "lg")}
     <div class="card-body">
       <div class="row row-title">
@@ -253,7 +294,9 @@ function compactRowHtml(state: AppState, ui: UiState, v: CharView): string {
   const right = ch.isMaxLevel
     ? `<span class="crow-max">${icon("crown")}${ch.level}</span>`
     : `${d.showBar ? barHtml(state, v, true) : ""}<span class="crow-pct ${status.isMaxed ? "is-maxed" : ""}">${status.isMaxed ? icon("check") : `${Math.floor(status.currentPct)}%`}</span>`;
-  return `<div class="${classes}" style="--cc:${info.color}" data-key="${esc(ch.key)}" title="${esc(tip)}">
+  const sortable = sortableAttrs(state, ch);
+  return `<div class="${classes}" style="--cc:${info.color}" data-key="${esc(ch.key)}" title="${esc(tip)}"${sortable.attrs}>
+    ${sortable.grip}
     ${avatarHtml(state, ui, ch, prefs, "sm")}
     <span class="name">${esc(ch.name)}</span>
     ${right}
@@ -414,7 +457,11 @@ function detectResultsHtml(state: AppState, ui: UiState): string {
 function characterSettingsHtml(state: AppState, ui: UiState, views: CharView[]): string {
   if (!views.length) return `<p class="hint">Characters show up here after their first logout with the addon.</p>`;
   const showPortrait = state.settings.avatarMode === "portrait";
-  return sortViews(views, false)
+  // Custom order: same order as the list. Otherwise alphabetical, so entries don't move
+  // around while their rested XP changes.
+  const ordered =
+    state.settings.behavior.sortMode === "manual" ? sortViews(views, "manual", state.settings.characterOrder) : [...views].sort(byName);
+  return ordered
     .map((v) => {
       const { ch, prefs } = v;
       const info = classInfo(ch.classToken);
@@ -422,7 +469,7 @@ function characterSettingsHtml(state: AppState, ui: UiState, views: CharView[]):
         <div class="char-cfg-top">
           ${avatarHtml(state, ui, ch, prefs, "xs")}
           <span class="name">${esc(ch.name)}</span>
-          <span class="meta">${ch.level} · ${esc(ch.realm)} · ${esc(flavorLabel(ch.flavor))}</span>
+          <span class="meta">${[String(ch.level), esc(ch.realm), esc(flavorLabel(ch.flavor))].filter(Boolean).join(" · ")}</span>
           <span class="spacer"></span>
           <button class="ibtn ibtn-sm" data-action="remove-char" data-key="${esc(ch.key)}" title="Remove from the list (comes back if you play it again)">${icon("trash")}</button>
         </div>
@@ -498,6 +545,8 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
   const b = s.behavior;
   const avatar = (mode: string, label: string) =>
     `<label class="seg ${s.avatarMode === mode ? "on" : ""}"><input type="radio" name="avatarMode" data-setting="avatarMode" value="${mode}" ${s.avatarMode === mode ? "checked" : ""} />${label}</label>`;
+  const sort = (mode: SortMode, label: string) =>
+    `<label class="seg ${b.sortMode === mode ? "on" : ""}"><input type="radio" name="sortMode" data-setting="behavior.sortMode" value="${mode}" ${b.sortMode === mode ? "checked" : ""} />${label}</label>`;
   const rankSelect = Array.from({ length: 6 }, (_, r) => `<option value="${r}" ${s.defaultWellRestedRank === r ? "selected" : ""}>${r}/5</option>`).join("");
 
   return `
@@ -521,6 +570,19 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
       </section>
 
       <section class="group">
+        <h3>Character order</h3>
+        <div class="segmented">
+          ${sort("rested", "Most rested first")}
+          ${sort("manual", "Custom order")}
+        </div>
+        <p class="hint">${
+          b.sortMode === "manual"
+            ? "Drag a character in the list to move it (or focus it and press Alt + ↑/↓). New characters are added at the end."
+            : "Leveling characters with the most rested XP come first, then max-level and benched characters."
+        }</p>
+      </section>
+
+      <section class="group">
         <h3>Display</h3>
         ${toggle("display.showBar", d.showBar, "Rested XP bar", "Current % / max %")}
         ${toggle("display.showCountdown", d.showCountdown, "Countdown timer", "Time until the cap is reached")}
@@ -541,7 +603,6 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
 
       <section class="group">
         <h3>Behavior &amp; alerts</h3>
-        ${toggle("behavior.autoSort", b.autoSort, "Auto-sort by highest rested %")}
         ${toggle("behavior.notifyOnMax", b.notifyOnMax, "Notify me when a character is fully rested", "Desktop notification when a character reaches its cap")}
         ${ui.isDesktop ? toggle("behavior.launchOnStartup", b.launchOnStartup, `Start with ${osLabel(ui.os)}`, "Starts quietly in the tray when you sign in") : ""}
         ${toggle("behavior.hideUntracked", b.hideUntracked, "Hide benched (untracked) characters")}

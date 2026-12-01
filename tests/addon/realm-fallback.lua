@@ -1,10 +1,10 @@
--- Checks how RestedSync finds the realm name on different clients.
+-- Checks how RestedSync names characters and finds the realm on different clients.
 --
 --   lua5.1 tests/addon/realm-fallback.lua
 --
--- WoW Forever returns "" from GetRealmName() and reports the realm only as the second
--- value of UnitName("player"). Before the fallback existed, the addon skipped every
--- save there and RestedSync.lua stayed empty.
+-- WoW Forever characters have a first and a last name: UnitName("player") returns both
+-- ("Avendel", "Sunward") and GetRealmName() returns "". Other clients return only the
+-- name for the player and report the realm through GetRealmName().
 
 UNKNOWNOBJECT = "Unknown"
 MAX_PLAYER_LEVEL = 60
@@ -48,44 +48,68 @@ local function count(t)
   return n
 end
 
+-- realm: the expected realm, or false for "no realm saved".
 local function expectOne(db, key, name, realm, label)
   assert(count(db) == 1, label .. ": expected 1 character, got " .. count(db))
   local entry = db[key]
   assert(type(entry) == "table", label .. ": missing entry " .. key)
-  assert(entry.name == name, label .. ": name is " .. tostring(entry.name))
-  assert(entry.realm == realm, label .. ": realm is " .. tostring(entry.realm))
+  assert(entry.name == name, label .. ": name is " .. tostring(entry.name) .. ", expected " .. name)
+  if realm then
+    assert(entry.realm == realm, label .. ": realm is " .. tostring(entry.realm))
+  else
+    assert(entry.realm == nil, label .. ": realm should be empty, is " .. tostring(entry.realm))
+  end
   assert(entry.restedXP == 2500, label .. ": restedXP is " .. tostring(entry.restedXP))
-  print("ok   " .. label .. " -> " .. key)
+  print("ok   " .. label .. " -> [" .. key .. "] " .. entry.name .. (realm and (" @ " .. realm) or ""))
+end
+
+local function reset()
+  GetNormalizedRealmName = nil
+  UnitFullName = nil
 end
 
 -- 1. Usual clients: GetRealmName() works, UnitName() returns only the name.
+reset()
 function UnitName() return "Thrallina" end
 function GetRealmName() return "Pyrewood Village" end
-GetNormalizedRealmName = nil
-UnitFullName = nil
-expectOne(session(), "Thrallina-Pyrewood Village", "Thrallina", "Pyrewood Village", "GetRealmName")
+expectOne(session(), "Thrallina-Pyrewood Village", "Thrallina", "Pyrewood Village", "name + realm")
 
--- 2. WoW Forever: GetRealmName() is empty, the realm comes from UnitName().
+-- 2. WoW Forever: first and last name, no realm.
+reset()
 function UnitName() return "Avendel", "Sunward" end
 function GetRealmName() return "" end
-expectOne(session(), "Avendel-Sunward", "Avendel", "Sunward", "UnitName realm (WoW Forever)")
+expectOne(session(), "Avendel-Sunward", "Avendel Sunward", false, "first + last name (WoW Forever)")
 
--- 3. Only GetNormalizedRealmName() knows the realm.
+-- 3. WoW Forever where UnitFullName() repeats the last name: still not a realm.
+reset()
+function UnitFullName() return "Avendel", "Sunward" end
+expectOne(session(), "Avendel-Sunward", "Avendel Sunward", false, "last name is never the realm")
+
+-- 4. First + last name on a client that does report a realm.
+reset()
+function GetRealmName() return "Faerlina" end
+function UnitName() return "Lydon", "Faol" end
+expectOne(session(), "Lydon-Faol", "Lydon Faol", "Faerlina", "first + last name with realm")
+
+-- 5. Only GetNormalizedRealmName() knows the realm.
+reset()
 function UnitName() return "Brumdor" end
 function GetRealmName() return "" end
 function GetNormalizedRealmName() return "Thunderbeard" end
 expectOne(session(), "Brumdor-Thunderbeard", "Brumdor", "Thunderbeard", "GetNormalizedRealmName")
 
--- 4. Only UnitFullName() knows the realm.
-GetNormalizedRealmName = nil
+-- 6. Only UnitFullName() knows the realm.
+reset()
+function UnitName() return "Kro" end
 function UnitFullName() return "Kro", "Vek" end
 expectOne(session(), "Kro-Vek", "Kro", "Vek", "UnitFullName")
 
--- 5. No realm anywhere: save nothing rather than guess (avoids duplicate entries).
-function UnitFullName() return "Nixie", nil end
+-- 7. One name and no realm anywhere: save nothing rather than guess.
+reset()
 function UnitName() return "Nixie" end
+function UnitFullName() return "Nixie", nil end
 local db = session()
 assert(count(db) == 0, "no realm: expected nothing saved, got " .. count(db))
-print("ok   no realm -> nothing saved")
+print("ok   one name, no realm -> nothing saved")
 
-print("all realm checks passed")
+print("all name/realm checks passed")

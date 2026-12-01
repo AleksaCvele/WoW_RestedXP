@@ -61,6 +61,9 @@ export interface CharacterPrefs {
 export type AvatarMode = "class" | "portrait";
 const AVATAR_MODES: readonly AvatarMode[] = ["class", "portrait"];
 export type ViewMode = "expanded" | "compact";
+/** "rested": most rested first (by group); "manual": the order the user dragged them into. */
+export type SortMode = "rested" | "manual";
+const SORT_MODES: readonly SortMode[] = ["rested", "manual"];
 
 export interface DisplaySettings {
   showBar: boolean;
@@ -72,7 +75,7 @@ export interface DisplaySettings {
 }
 
 export interface BehaviorSettings {
-  autoSort: boolean;
+  sortMode: SortMode;
   notifyOnMax: boolean;
   launchOnStartup: boolean;
   hideUntracked: boolean;
@@ -88,6 +91,8 @@ export interface Settings {
   avatarMode: AvatarMode;
   viewMode: ViewMode;
   pinned: boolean;
+  /** Character keys in the user's custom order (used when sortMode is "manual"). */
+  characterOrder: string[];
   /** Rank used for characters set to "Auto" when no rank could be detected. */
   defaultWellRestedRank: number;
   /** The one-time "start with Windows/macOS?" prompt was answered. */
@@ -131,7 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
     classColoredBars: true,
   },
   behavior: {
-    autoSort: true,
+    sortMode: "rested",
     notifyOnMax: true,
     launchOnStartup: false,
     hideUntracked: false,
@@ -141,6 +146,7 @@ export const DEFAULT_SETTINGS: Settings = {
   avatarMode: "class",
   viewMode: "expanded",
   pinned: false,
+  characterOrder: [],
   defaultWellRestedRank: 0,
   startupPromptDone: false,
 };
@@ -166,14 +172,24 @@ export function normalizeState(raw: unknown): AppState {
   if (!raw || typeof raw !== "object") return base;
   const r = raw as Partial<AppState>;
   const s = (r.settings ?? {}) as Partial<Settings>;
+  // Before 1.0.1 the sort setting was a switch: behavior.autoSort (off = alphabetical).
+  const { autoSort, ...behavior } = (s.behavior ?? {}) as Partial<BehaviorSettings> & { autoSort?: unknown };
+  const sortMode: SortMode = SORT_MODES.includes(behavior.sortMode as SortMode)
+    ? (behavior.sortMode as SortMode)
+    : autoSort === false
+      ? "manual"
+      : "rested";
   const settings: Settings = {
     ...base.settings,
     ...s,
     savedVariablesPaths: Array.isArray(s.savedVariablesPaths)
       ? s.savedVariablesPaths.filter((p): p is string => typeof p === "string")
       : [],
+    characterOrder: Array.isArray(s.characterOrder)
+      ? [...new Set(s.characterOrder.filter((k): k is string => typeof k === "string"))]
+      : [],
     display: { ...base.settings.display, ...(s.display ?? {}) },
-    behavior: { ...base.settings.behavior, ...(s.behavior ?? {}) },
+    behavior: { ...base.settings.behavior, ...behavior, sortMode },
     // Unknown styles (e.g. the removed "raceClass" badge) fall back to the class crest.
     avatarMode: AVATAR_MODES.includes(s.avatarMode as AvatarMode) ? (s.avatarMode as AvatarMode) : "class",
   };

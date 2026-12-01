@@ -50,27 +50,39 @@ local function nonEmpty(value)
   return nil
 end
 
--- The realm name, from the first API that reports one. Most clients answer
--- GetRealmName(), but WoW Forever returns "" there and only reports the realm as
--- the second value of UnitName("player") (e.g. "Avendel", "Sunward").
-local function getRealm(unitRealm)
-  local realm = nonEmpty(safeCall(GetRealmName))
-    or nonEmpty(unitRealm)
-    or nonEmpty(safeCall(GetNormalizedRealmName))
+-- The realm name, from the first API that reports one, or nil. `lastName` is never
+-- taken for the realm (some clients may report it where a realm would be).
+local function getRealm(lastName)
+  local function usable(value)
+    value = nonEmpty(value)
+    if value and value ~= lastName then return value end
+    return nil
+  end
+  local realm = usable(safeCall(GetRealmName)) or usable(safeCall(GetNormalizedRealmName))
   if realm then return realm end
   if type(UnitFullName) == "function" then
     local ok, _, fullRealm = pcall(UnitFullName, "player")
-    if ok then return nonEmpty(fullRealm) end
+    if ok then return usable(fullRealm) end
   end
   return nil
 end
 
+-- Returns the table key, the character's display name and its realm (may be nil).
+--
+-- WoW Forever characters have a first and a last name: UnitName("player") returns both
+-- ("Avendel", "Sunward") and GetRealmName() is empty. Other clients never return a second
+-- value for the player and report the realm through GetRealmName().
 local function getCharKey()
-  local name, unitRealm = UnitName("player")
-  if not nonEmpty(name) or name == UNKNOWNOBJECT then return nil end
-  local realm = getRealm(unitRealm)
+  local first, last = UnitName("player")
+  if not nonEmpty(first) or first == UNKNOWNOBJECT then return nil end
+  last = nonEmpty(last)
+  if last then
+    -- "First-Last", the same form WoW uses for the character's folder under WTF.
+    return first .. "-" .. last, first .. " " .. last, getRealm(last)
+  end
+  local realm = getRealm(nil)
   if not realm then return nil end
-  return name .. "-" .. realm, name, realm
+  return first .. "-" .. realm, first, realm
 end
 
 -- Small, flat copy of the rested-related numbers, used for the login/logout pair
@@ -114,8 +126,8 @@ local function buildSnapshot()
   end
 
   return key, {
-    name = name,
-    realm = realm,
+    name = name,                                -- full name on WoW Forever ("Avendel Sunward")
+    realm = realm,                              -- nil when the client doesn't report one
     class = classToken,                         -- e.g. "WARRIOR", "MAGE"
     race = raceToken,                           -- e.g. "Human", "NightElf"
     gender = UnitSex("player"),                 -- 2 = Male, 3 = Female

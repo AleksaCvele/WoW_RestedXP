@@ -590,6 +590,53 @@ option {
   color: var(--gold);
 }
 
+/* ---------------------------------------------------------------- Custom order (drag to reorder) */
+
+[data-sortable] {
+  position: relative;
+  cursor: grab;
+}
+[data-sortable]:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.card[data-sortable] {
+  padding-left: 14px;
+}
+.crow[data-sortable] {
+  padding-left: 15px;
+}
+.grip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  opacity: 0.4;
+  touch-action: none; /* touch / pen drag from here instead of scrolling */
+  transition: opacity 0.12s;
+}
+.grip .icon {
+  width: 11px;
+  height: 14px;
+}
+[data-sortable]:hover .grip,
+[data-sortable]:focus-visible .grip,
+.dragging .grip {
+  opacity: 1;
+}
+.reordering,
+.reordering * {
+  cursor: grabbing !important;
+}
+[data-sortable].dragging {
+  z-index: 5;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--gold-dim);
+}
+
 /* ---------------------------------------------------------------- Footer */
 
 .ftr {

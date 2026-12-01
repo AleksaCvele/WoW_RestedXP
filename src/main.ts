@@ -4,15 +4,26 @@ import { APP_NAME, COMPACT_WIDTH, EXPANDED_WIDTH, PATREON_URL, SETTINGS_MIN_HEIG
 import { computeRested, formatDuration, formatPct } from "./math";
 import { esc } from "./html";
 import { createPlatform, type AppUpdate, type Platform } from "./platform";
-import { effectiveRank, ensurePrefs, mergeCharacters, parseRestedSyncFile, pruneCharactersFromSource, removeCharacter } from "./sync";
+import {
+  dropCharactersMissingFromSource,
+  effectiveRank,
+  ensurePrefs,
+  mergeCharacters,
+  parseRestedSyncFile,
+  pruneCharactersFromSource,
+  removeCharacter,
+} from "./sync";
 import { normalizeState, type AppState, type DetectedFile, type TrayAction, type WellRestedSetting } from "./types";
+import { enableReorder } from "./reorder";
 import {
   buildViews,
   localPortraitPath,
+  mergeVisibleOrder,
   renderFooter,
   renderHeader,
   renderRoster,
   renderSettings,
+  sortViews,
   summary,
   type CharView,
   type UiState,
@@ -66,13 +77,18 @@ function views(): CharView[] {
   return buildViews(state, nowSec());
 }
 
-/** Re-renders header, roster and footer. Skips the roster while one of its controls has focus. */
+/** True while a character is being dragged to a new position (custom order). */
+let reordering = false;
+
+/** Re-renders header, roster and footer. Skips the roster while one of its controls has focus
+ *  or a character is being dragged. */
 function renderLive(force = false): void {
   const v = views();
   const now = nowSec();
   $("#hdr").innerHTML = renderHeader(state, v);
   const roster = $("#roster");
-  const busy = !force && roster.contains(document.activeElement) && document.activeElement instanceof HTMLSelectElement;
+  const busy =
+    reordering || (!force && roster.contains(document.activeElement) && document.activeElement instanceof HTMLSelectElement);
   if (!busy) {
     const scroll = roster.scrollTop;
     roster.innerHTML = renderRoster(state, ui, v, now);
@@ -164,6 +180,7 @@ function ingestFile(path: string, content: string | null | undefined, error?: st
   }
   ui.fileStatus[path] = { state: "ok", count: parsed.characters.length };
   const { updated } = mergeCharacters(state, parsed.characters);
+  dropCharactersMissingFromSource(state, path, parsed.characters);
 
   // A snapshot that is already at the cap when it arrives does not deserve a notification.
   for (const key of updated) {
@@ -429,6 +446,14 @@ function setSetting(path: string, value: unknown): void {
   }
 }
 
+/** Saves the order the user just dragged the visible characters into. */
+function applyCustomOrder(visibleKeys: string[]): void {
+  const full = sortViews(views(), "manual", state.settings.characterOrder).map((v) => v.ch.key);
+  state.settings.characterOrder = mergeVisibleOrder(full, visibleKeys);
+  save();
+  renderAll();
+}
+
 async function onSettingChange(input: HTMLInputElement | HTMLSelectElement): Promise<void> {
   const path = input.dataset.setting!;
   let value: unknown;
@@ -436,6 +461,10 @@ async function onSettingChange(input: HTMLInputElement | HTMLSelectElement): Pro
   else if (path === "defaultWellRestedRank") value = Number(input.value);
   else value = input.value;
   setSetting(path, value);
+  // The first switch to a custom order starts from the order shown now, so nothing jumps.
+  if (path === "behavior.sortMode" && value === "manual" && state.settings.characterOrder.length === 0) {
+    state.settings.characterOrder = sortViews(views(), "rested").map((v) => v.ch.key);
+  }
   save();
 
   if (path === "behavior.launchOnStartup") {
@@ -626,6 +655,16 @@ async function boot(): Promise<void> {
 
   mountSkeleton();
   attachEvents();
+  enableReorder($("#roster"), {
+    onStart: () => {
+      reordering = true;
+    },
+    onEnd: (keys) => {
+      reordering = false;
+      if (keys) applyCustomOrder(keys);
+      else renderAll();
+    },
+  });
   renderAll();
   await platform.ready();
 

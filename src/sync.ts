@@ -48,8 +48,13 @@ export function flavorLabel(flavor: string): string {
   return cleaned.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function characterKey(flavor: string, name: string, realm: string): string {
-  return `${flavor}|${name}-${realm}`;
+/**
+ * Roster key: `<flavor>|<RestedSyncDB key>`. The addon's key is "Name-Realm", or
+ * "First-Last" on WoW Forever, so it stays the same when the display name or realm
+ * the addon reports changes (per-character settings are stored under this key).
+ */
+export function characterKey(flavor: string, dbKey: string): string {
+  return `${flavor}|${dbKey}`;
 }
 
 function num(value: LuaValue | undefined, fallback = 0): number {
@@ -80,12 +85,12 @@ function toPoint(value: LuaValue | undefined): RestedPoint | undefined {
 
 function toCharacter(entry: LuaTable, fallbackKey: string, source: SourceInfo, sourcePath: string): SyncedCharacter | null {
   let name = str(entry.name);
-  let realm = str(entry.realm);
-  if (!name || !realm) {
+  let realm = str(entry.realm); // empty on WoW Forever, which has no realm name to report
+  if (!name) {
     // Fall back to the "Name-Realm" table key (realm names may contain dashes).
     const dash = fallbackKey.indexOf("-");
     if (dash <= 0) return null;
-    name = name || fallbackKey.slice(0, dash);
+    name = fallbackKey.slice(0, dash);
     realm = realm || fallbackKey.slice(dash + 1);
   }
   const timestamp = num(entry.timestamp, NaN);
@@ -94,7 +99,7 @@ function toCharacter(entry: LuaTable, fallbackKey: string, source: SourceInfo, s
   const maxXP = Math.max(1, num(entry.maxXP, 1));
   const restedXP = Math.max(0, num(entry.restedXP));
   return {
-    key: characterKey(source.flavor, name, realm),
+    key: characterKey(source.flavor, fallbackKey),
     name,
     realm,
     classToken: str(entry.class, "WARRIOR").toUpperCase(),
@@ -203,6 +208,19 @@ export function mergeCharacters(state: AppState, incoming: SyncedCharacter[]): M
 export function pruneCharactersFromSource(state: AppState, sourcePath: string): void {
   for (const [key, ch] of Object.entries(state.characters)) {
     if (ch.sourcePath === sourcePath) delete state.characters[key];
+  }
+}
+
+/**
+ * The file is the source of truth: drops characters that came from `sourcePath` but are
+ * no longer in it (the addon never deletes entries, so this only happens when an entry
+ * was re-keyed, e.g. RestedSync 1.0.0's WoW Forever names, or the file was reset).
+ * Per-character settings are kept, so a character that comes back keeps them.
+ */
+export function dropCharactersMissingFromSource(state: AppState, sourcePath: string, present: readonly SyncedCharacter[]): void {
+  const keys = new Set(present.map((ch) => ch.key));
+  for (const [key, ch] of Object.entries(state.characters)) {
+    if (ch.sourcePath === sourcePath && !keys.has(key)) delete state.characters[key];
   }
 }
 

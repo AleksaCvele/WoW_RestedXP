@@ -114,6 +114,9 @@ play several clients, you can watch several files at once.
 * **Pin** (📌) keeps it on top of other windows. Unpinned, it hides when you click away,
   like a tray flyout.
 * **Compact view** (☰) switches to slim one-line rows.
+* **Order:** most rested first by default. Choose *Custom order* in Settings to arrange the
+  list yourself: drag a card (or the grip on its left edge), or focus it and press
+  **Alt + ↑ / ↓**. New characters are added at the end.
 * **⋯** on a card jumps to that character's settings: *Track character* (bench a character
   without deleting it), *Well Rested* rank, portrait, *Remove*.
 * The tray tooltip reads e.g. `WoW Rested Tracker — 3/9 Fully Rested`.
@@ -128,9 +131,10 @@ play several clients, you can watch several files at once.
 | Section | Options |
 | --- | --- |
 | Data source | Watched files with status, Auto-Detect, Select file…, WoW folder… |
+| Character order | Most rested first (leveling, then max level, then benched) · Custom order (drag to reorder) |
 | Display | Rested XP bar · countdown timer · level badge · Inn/World icon · inline Well Rested selector · color bars by class (off: rested blue → emerald when maxed) |
 | Avatar style | Class crest · Custom portrait (`https://` link or an image file picked with the folder button; falls back to the class crest) |
-| Behavior & alerts | Auto-sort by highest rested % · notify when a character is fully rested · start with Windows/macOS (off by default) · hide benched characters · hide max-level characters · default Well Rested rank |
+| Behavior & alerts | Notify when a character is fully rested · start with Windows/macOS (off by default) · hide benched characters · hide max-level characters · default Well Rested rank |
 | Updates | Install updates automatically (on by default) · current version · Check now |
 | Characters | Per character: track toggle, Well Rested rank, portrait, remove |
 
