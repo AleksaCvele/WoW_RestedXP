@@ -171,6 +171,7 @@ export function renderHeader(state: AppState, views: CharView[]): string {
   const { maxed, total } = summary(views);
   const compact = state.settings.viewMode === "compact";
   const pinned = state.settings.pinned;
+  const custom = state.settings.behavior.sortMode === "manual";
   const sub = total === 0 ? "No characters yet" : compact ? `${maxed}/${total} maxed` : `${maxed} of ${total} characters fully rested`;
   return `
     <div class="brand">
@@ -182,6 +183,9 @@ export function renderHeader(state: AppState, views: CharView[]): string {
     </div>
     <div class="hdr-actions">
       <button class="ibtn ${pinned ? "on" : ""}" data-action="toggle-pin" title="${pinned ? "Pinned: stays on top (click to unpin)" : "Unpinned: hides when you click away (click to pin on top)"}" aria-pressed="${pinned}">${icon(pinned ? "pin" : "pinOff")}</button>
+      <button class="ibtn ${custom ? "on" : ""}" data-action="toggle-sort" aria-pressed="${custom}" title="${
+        custom ? "Custom order: drag characters to arrange them (click for most rested first)" : "Most rested first (click for your custom order)"
+      }">${icon(custom ? "grip" : "sortRested")}</button>
       <button class="ibtn" data-action="toggle-view" title="${compact ? "Expanded view" : "Compact mini-bar view"}">${icon(compact ? "expanded" : "compact")}</button>
       <button class="ibtn" data-action="open-settings" title="Settings">${icon("gear")}</button>
       <button class="ibtn" data-action="hide" title="Minimize to tray">${icon("minimize")}</button>

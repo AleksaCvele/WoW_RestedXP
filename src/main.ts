@@ -13,7 +13,7 @@ import {
   pruneCharactersFromSource,
   removeCharacter,
 } from "./sync";
-import { normalizeState, type AppState, type DetectedFile, type TrayAction, type WellRestedSetting } from "./types";
+import { normalizeState, type AppState, type DetectedFile, type SortMode, type TrayAction, type WellRestedSetting } from "./types";
 import { enableReorder } from "./reorder";
 import {
   buildViews,
@@ -361,6 +361,11 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
       save();
       renderLive(true);
       break;
+    case "toggle-sort":
+      setSortMode(state.settings.behavior.sortMode === "manual" ? "rested" : "manual");
+      save();
+      renderAll();
+      break;
     case "open-settings":
       openSettings();
       break;
@@ -446,6 +451,15 @@ function setSetting(path: string, value: unknown): void {
   }
 }
 
+/** Switches the list order. The first switch to a custom order starts from the order
+ *  shown now, so nothing jumps; later switches bring back the saved custom order. */
+function setSortMode(mode: SortMode): void {
+  if (mode === "manual" && state.settings.characterOrder.length === 0) {
+    state.settings.characterOrder = sortViews(views(), "rested").map((v) => v.ch.key);
+  }
+  state.settings.behavior.sortMode = mode;
+}
+
 /** Saves the order the user just dragged the visible characters into. */
 function applyCustomOrder(visibleKeys: string[]): void {
   const full = sortViews(views(), "manual", state.settings.characterOrder).map((v) => v.ch.key);
@@ -460,11 +474,8 @@ async function onSettingChange(input: HTMLInputElement | HTMLSelectElement): Pro
   if (input instanceof HTMLInputElement && input.type === "checkbox") value = input.checked;
   else if (path === "defaultWellRestedRank") value = Number(input.value);
   else value = input.value;
-  setSetting(path, value);
-  // The first switch to a custom order starts from the order shown now, so nothing jumps.
-  if (path === "behavior.sortMode" && value === "manual" && state.settings.characterOrder.length === 0) {
-    state.settings.characterOrder = sortViews(views(), "rested").map((v) => v.ch.key);
-  }
+  if (path === "behavior.sortMode") setSortMode(value as SortMode);
+  else setSetting(path, value);
   save();
 
   if (path === "behavior.launchOnStartup") {

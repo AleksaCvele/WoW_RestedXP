@@ -114,9 +114,10 @@ play several clients, you can watch several files at once.
 * **Pin** (📌) keeps it on top of other windows. Unpinned, it hides when you click away,
   like a tray flyout.
 * **Compact view** (☰) switches to slim one-line rows.
-* **Order:** most rested first by default. Choose *Custom order* in Settings to arrange the
-  list yourself: drag a card (or the grip on its left edge), or focus it and press
-  **Alt + ↑ / ↓**. New characters are added at the end.
+* **Order** (header button next to ☰, or Settings): most rested first by default. Switch to
+  *Custom order* to arrange the list yourself: drag a card (or the grip on its left edge)
+  to any position, or focus it and press **Alt + ↑ / ↓**. New characters are added at the
+  end, and switching back and forth keeps your custom order.
 * **⋯** on a card jumps to that character's settings: *Track character* (bench a character
   without deleting it), *Well Rested* rank, portrait, *Remove*.
 * The tray tooltip reads e.g. `WoW Rested Tracker — 3/9 Fully Rested`.

@@ -36,6 +36,13 @@ const assets = [];
 for (const file of walk(inDir)) {
   if (file.endsWith(".sig")) continue;
   const name = basename(file).replace(/\s+/g, "-");
+  // Installers are named "<product>_<version>_<arch>…"; never ship one from another version
+  // (e.g. left over in a cached build folder). The addon zip has its own version.
+  const builtVersion = /_(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)_/.exec(name)?.[1];
+  if (builtVersion && builtVersion !== version) {
+    console.warn(`Skipping ${name}: built for ${builtVersion}, not ${version}.`);
+    continue;
+  }
   copyFileSync(file, join(outDir, name));
   assets.push({ source: file, name });
 }

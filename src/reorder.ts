@@ -78,7 +78,14 @@ export function enableReorder(list: HTMLElement, handlers: ReorderHandlers): voi
   const start = () => {
     if (!drag) return;
     drag.active = true;
-    drag.item.setPointerCapture(drag.pointerId);
+    // Capture on the list, never on the dragged item: the item is moved around the DOM
+    // while dragging, and moving the capturing element releases the capture, which
+    // ended the drag after the first swap (it could only move one place at a time).
+    try {
+      list.setPointerCapture(drag.pointerId);
+    } catch {
+      // No active pointer with that id (synthetic events): moves still reach the list.
+    }
     drag.item.classList.add("dragging");
     list.classList.add("reordering");
     handlers.onStart();

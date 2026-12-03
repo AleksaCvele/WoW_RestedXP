@@ -37,6 +37,7 @@ const ICONS = {
   crown: `<path d="M3.5 8 8 11.5 12 5l4 6.5L20.5 8 19 18H5z" fill="currentColor"/>`,
   download: `<path d="M12 3.5v11M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 19.5h15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
   lock: `<rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/>`,
+  sortRested: `<path d="M4 6h10M4 12h7M4 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 5v13M14.8 15l3.2 3.2 3.2-3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
   grip: `<circle cx="9" cy="6" r="1.6" fill="currentColor"/><circle cx="15" cy="6" r="1.6" fill="currentColor"/><circle cx="9" cy="12" r="1.6" fill="currentColor"/><circle cx="15" cy="12" r="1.6" fill="currentColor"/><circle cx="9" cy="18" r="1.6" fill="currentColor"/><circle cx="15" cy="18" r="1.6" fill="currentColor"/>`,
 } as const;
 
