@@ -1,7 +1,7 @@
 // Widget controller: loads state, syncs SavedVariables, renders, and reacts to tray/file events.
 
 import { APP_NAME, COMPACT_WIDTH, EXPANDED_WIDTH, PATREON_URL, SETTINGS_MIN_HEIGHT, TICK_MS } from "./config";
-import { computeRested, formatDuration, formatPct } from "./math";
+import { computeRested, formatDuration, formatPct, formatWhen } from "./math";
 import { esc } from "./html";
 import { createPlatform, type AppUpdate, type Platform } from "./platform";
 import {
@@ -182,12 +182,14 @@ function ingestFile(path: string, content: string | null | undefined, error?: st
   const { updated } = mergeCharacters(state, parsed.characters);
   dropCharactersMissingFromSource(state, path, parsed.characters);
 
-  // A snapshot that is already at the cap when it arrives does not deserve a notification.
+  // A snapshot that is already at the cap (or inside the "almost full" window) when it
+  // arrives does not deserve a notification.
   for (const key of updated) {
     const ch = state.characters[key];
-    if (computeRested(ch, effectiveRank(state, key), nowSec()).isMaxed) {
-      ensurePrefs(state, key).notifiedTimestamp = ch.timestamp;
-    }
+    const status = computeRested(ch, effectiveRank(state, key), nowSec());
+    if (status.isMaxed) ensurePrefs(state, key).notifiedTimestamp = ch.timestamp;
+    const before = state.settings.behavior.notifyBeforeHours;
+    if (before > 0 && status.hoursUntilMax <= before) ensurePrefs(state, key).notifiedSoonTimestamp = ch.timestamp;
   }
   return updated;
 }
@@ -315,6 +317,31 @@ function tick(): void {
       }
     }
   }
+
+  // "Almost fully rested" heads-up, N hours before the cap.
+  const before = state.settings.behavior.notifyBeforeHours;
+  if (before > 0) {
+    const soon: CharView[] = [];
+    for (const item of v) {
+      if (!item.eligible || item.status.isMaxed || item.status.hoursUntilMax > before) continue;
+      const prefs = ensurePrefs(state, item.ch.key);
+      if (prefs.notifiedSoonTimestamp === item.ch.timestamp) continue;
+      prefs.notifiedSoonTimestamp = item.ch.timestamp;
+      soon.push(item);
+    }
+    if (soon.length) {
+      save();
+      if (state.settings.behavior.notifyOnMax) {
+        const first = soon[0];
+        const title = soon.length === 1 ? `${first.ch.name} is almost fully rested` : `${soon.length} characters are almost fully rested`;
+        const body =
+          soon.length === 1
+            ? `Full ${formatWhen(first.status.fullAt)} (in ${formatDuration(first.status.hoursUntilMax)})`
+            : soon.map((x) => `${x.ch.name}: ${formatWhen(x.status.fullAt)}`).join(", ");
+        platform.notify(title, body).catch(() => {});
+      }
+    }
+  }
   renderLive();
   void autoUpdateTick();
 }
@@ -359,6 +386,10 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
     case "toggle-view":
       state.settings.viewMode = state.settings.viewMode === "compact" ? "expanded" : "compact";
       save();
+      renderLive(true);
+      break;
+    case "toggle-timeline":
+      ui.timelineOpen = !ui.timelineOpen;
       renderLive(true);
       break;
     case "toggle-sort":
@@ -472,7 +503,7 @@ async function onSettingChange(input: HTMLInputElement | HTMLSelectElement): Pro
   const path = input.dataset.setting!;
   let value: unknown;
   if (input instanceof HTMLInputElement && input.type === "checkbox") value = input.checked;
-  else if (path === "defaultWellRestedRank") value = Number(input.value);
+  else if (path === "defaultWellRestedRank" || path === "behavior.notifyBeforeHours") value = Number(input.value);
   else value = input.value;
   if (path === "behavior.sortMode") setSortMode(value as SortMode);
   else setSetting(path, value);

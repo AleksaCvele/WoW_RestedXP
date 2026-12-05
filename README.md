@@ -118,6 +118,13 @@ play several clients, you can watch several files at once.
   *Custom order* to arrange the list yourself: drag a card (or the grip on its left edge)
   to any position, or focus it and press **Alt + ↑ / ↓**. New characters are added at the
   end, and switching back and forth keeps your custom order.
+* **Play next** (above the list) names the character to log into: the one that has been
+  full the longest (its rested XP is going to waste), otherwise the most rested. Click it
+  for a **timeline** of when each character is full.
+* Each card shows **when it's full** (hover the countdown for the exact time), how long a
+  full character has been sitting at the cap, how much of the current level the banked
+  bonus XP covers (*covers 82% of Lv 10*), and **World ¼** when it logged out outside an
+  inn (the tooltip says how much faster an inn would be).
 * **⋯** on a card jumps to that character's settings: *Track character* (bench a character
   without deleting it), *Well Rested* rank, portrait, *Remove*.
 * The tray tooltip reads e.g. `WoW Rested Tracker — 3/9 Fully Rested`.
@@ -133,9 +140,9 @@ play several clients, you can watch several files at once.
 | --- | --- |
 | Data source | Watched files with status, Auto-Detect, Select file…, WoW folder… |
 | Character order | Most rested first (leveling, then max level, then benched) · Custom order (drag to reorder) |
-| Display | Rested XP bar · countdown timer · level badge · Inn/World icon · inline Well Rested selector · color bars by class (off: rested blue → emerald when maxed) |
+| Display | Rested XP bar · countdown timer · level badge · Inn/World icon · inline Well Rested selector · color bars by class (off: rested blue → emerald when maxed) · level coverage · Play next + timeline |
 | Avatar style | Class crest · Custom portrait (`https://` link or an image file picked with the folder button; falls back to the class crest) |
-| Behavior & alerts | Notify when a character is fully rested · start with Windows/macOS (off by default) · hide benched characters · hide max-level characters · default Well Rested rank |
+| Behavior & alerts | Notify when a character is fully rested · also notify 1–24 h before it's full · start with Windows/macOS (off by default) · hide benched characters · hide max-level characters · default Well Rested rank |
 | Updates | Install updates automatically (on by default) · current version · Check now |
 | Characters | Per character: track toggle, Well Rested rank, portrait, remove |
 

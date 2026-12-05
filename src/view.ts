@@ -3,10 +3,10 @@
 import { APP_NAME, SAVED_VARIABLES_FILE } from "./config";
 import { esc } from "./html";
 import { classIconSvg, icon } from "./icons";
-import { computeRested, formatAgo, formatDuration, formatPct, type RestedStatus } from "./math";
+import { computeRested, formatAgo, formatDuration, formatPct, formatWhen, levelCoverage, type RestedStatus } from "./math";
 import { describeSourcePath, effectiveRank, flavorLabel, isRemoved, prefsFor } from "./sync";
 import type { OsName } from "./platform";
-import type { AppState, CharacterPrefs, DetectedFile, SortMode, SyncedCharacter } from "./types";
+import { NOTIFY_BEFORE_CHOICES, type AppState, type CharacterPrefs, type DetectedFile, type SortMode, type SyncedCharacter } from "./types";
 import { classInfo, genderLabel, raceInfo } from "./wow";
 
 export interface FileStatus {
@@ -28,6 +28,8 @@ export interface UiState {
   syncing: boolean;
   os: OsName;
   update: UpdateStatus;
+  /** The "full by" timeline under the "Play next" bar is expanded. */
+  timelineOpen?: boolean;
 }
 
 export interface UpdateStatus {
@@ -120,6 +122,68 @@ function sortableAttrs(state: AppState, ch: SyncedCharacter): { attrs: string; g
     attrs: ` data-sortable tabindex="0" aria-roledescription="sortable item" aria-label="${esc(ch.name)}. Drag, or press Alt and the arrow keys, to move."`,
     grip: `<span class="grip" data-grip aria-hidden="true">${icon("grip")}</span>`,
   };
+}
+
+export interface PlayNext {
+  view: CharView;
+  /** Short reason, e.g. "full for 2d" or "97% banked, full in 3h". */
+  reason: string;
+}
+
+/**
+ * Which character to play next: the one that has been sitting at the cap the longest
+ * (its rested XP is going to waste), otherwise the one with the most rested XP banked.
+ * Null with fewer than two leveling characters (nothing to choose between).
+ */
+export function pickPlayNext(views: CharView[]): PlayNext | null {
+  const eligible = views.filter((v) => v.eligible);
+  if (eligible.length < 2) return null;
+  const maxed = eligible.filter((v) => v.status.isMaxed).sort((a, b) => b.status.hoursAtCap - a.status.hoursAtCap);
+  if (maxed.length) {
+    const v = maxed[0];
+    return { view: v, reason: v.status.hoursAtCap >= 1 ? `full for ${formatDuration(v.status.hoursAtCap)}` : "fully rested" };
+  }
+  const v = [...eligible].sort((a, b) => b.status.currentPct - a.status.currentPct)[0];
+  return { view: v, reason: `${Math.floor(v.status.currentPct)}% banked, full in ${formatDuration(v.status.hoursUntilMax)}` };
+}
+
+function playNextHtml(state: AppState, ui: UiState, views: CharView[], nowSec: number): string {
+  if (!state.settings.display.showSuggestion) return "";
+  const next = pickPlayNext(views);
+  if (!next) return "";
+  const open = !!ui.timelineOpen;
+  const color = classInfo(next.view.ch.classToken).color;
+  return `<section class="next ${open ? "open" : ""}">
+    <button class="next-bar" data-action="toggle-timeline" aria-expanded="${open}" title="${open ? "Hide" : "Show"} when each character is fully rested">
+      <span class="next-label">Play next</span>
+      <span class="next-name" style="--cc:${color}">${esc(next.view.ch.name)}</span>
+      <span class="next-why">${esc(next.reason)}</span>
+      <span class="spacer"></span>
+      ${icon("back", "next-chevron")}
+    </button>
+    ${open ? timelineHtml(views, nowSec) : ""}
+  </section>`;
+}
+
+/** One row per leveling character, ordered by when it's full, on a shared time axis. */
+function timelineHtml(views: CharView[], nowSec: number): string {
+  const rows = views.filter((v) => v.eligible).sort((a, b) => a.status.fullAt - b.status.fullAt);
+  const horizon = Math.min(14 * 24, Math.max(12, ...rows.map((v) => v.status.hoursUntilMax)));
+  return `<ol class="timeline" aria-label="When each character is fully rested">
+    ${rows
+      .map((v) => {
+        const s = v.status;
+        const pos = s.isMaxed ? 0 : Math.min(1, s.hoursUntilMax / horizon);
+        const when = s.isMaxed ? (s.hoursAtCap >= 1 ? `full for ${formatDuration(s.hoursAtCap)}` : "full now") : formatWhen(s.fullAt, nowSec);
+        return `<li class="tl-row ${s.isMaxed ? "is-maxed" : ""} ${v.ch.isResting ? "" : "is-world"}" style="--cc:${classInfo(v.ch.classToken).color};--pos:${(pos * 100).toFixed(2)}%" title="${esc(`${v.ch.name}: ${fullWhenText(v, nowSec)}`)}">
+          <span class="tl-name">${esc(v.ch.name)}</span>
+          <span class="tl-track"><span class="tl-dot"></span></span>
+          <span class="tl-when">${esc(when)}</span>
+        </li>`;
+      })
+      .join("")}
+    <li class="tl-axis"><span>now</span><span>${esc(formatDuration(horizon))}</span></li>
+  </ol>`;
 }
 
 export function summary(views: CharView[]): { maxed: number; total: number; next?: CharView } {
@@ -219,15 +283,40 @@ function barHtml(state: AppState, v: CharView, mini: boolean): string {
     </div>`;
 }
 
-function restBadge(ch: SyncedCharacter, compact: boolean): string {
+function restBadge(v: CharView, compact: boolean): string {
+  const { ch, status } = v;
   if (ch.isResting) {
     return `<span class="rest-badge inn" title="Logged out in an inn or capital city: full rested rate">${icon("zzz")}${compact ? "" : "Inn"}</span>`;
   }
-  return `<span class="rest-badge world" title="Logged out in the open world: rested XP builds at 1/4 speed">${icon("tree")}${compact ? "" : "World"}</span>`;
+  const innHint = status.isMaxed
+    ? ""
+    : ` Full in ${formatDuration(status.hoursUntilMax)} here; logged out in an inn it would be ${formatDuration(status.hoursUntilMaxInInn)}.`;
+  return `<span class="rest-badge world" title="Logged out in the open world: rested XP builds at ¼ speed.${esc(innHint)}">${icon("tree")}${compact ? "" : "World ¼"}</span>`;
+}
+
+/** "full Sat 18:40" / "full since 2d" text for tooltips. */
+function fullWhenText(v: CharView, nowSec: number): string {
+  if (v.status.isMaxed) {
+    return v.status.hoursAtCap >= 1 / 60
+      ? `Fully rested since ${formatWhen(v.status.fullAt, nowSec)} (${formatDuration(v.status.hoursAtCap)} ago): rested XP isn't growing any more, play this character!`
+      : "Fully rested: play this character!";
+  }
+  return `Full ${formatWhen(v.status.fullAt, nowSec)} (in ${formatDuration(v.status.hoursUntilMax)})`;
 }
 
 function countdownText(v: CharView): string {
-  return v.status.isMaxed ? "Fully rested" : `${formatDuration(v.status.hoursUntilMax)} to full`;
+  if (v.status.isMaxed) return v.status.hoursAtCap >= 1 ? `Full for ${formatDuration(v.status.hoursAtCap)}` : "Fully rested";
+  return `${formatDuration(v.status.hoursUntilMax)} to full`;
+}
+
+/** "covers 82% of Lv 10" / "covers rest of Lv 10". */
+function coverageHtml(v: CharView): string {
+  const c = levelCoverage(v.status.currentPct, v.ch.xp, v.ch.maxXP);
+  if (!c || c.bonusXP < 1) return "";
+  const pct = Math.floor(c.fraction * 100);
+  const text = c.fraction >= 1 ? `covers rest of Lv ${v.ch.level}` : `covers ${pct}% of Lv ${v.ch.level}`;
+  const tip = `≈ ${Math.round(c.bonusXP).toLocaleString("en-US")} bonus XP banked; ${Math.round(c.remainingXP).toLocaleString("en-US")} XP left to finish level ${v.ch.level}`;
+  return `<span class="cover" title="${esc(tip)}">${esc(text)}</span>`;
 }
 
 function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, multiFlavor: boolean): string {
@@ -237,7 +326,12 @@ function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, mul
   const race = raceInfo(ch.race, ch.faction);
   const who = `${genderLabel(ch.gender)} ${race.name} ${info.name}`.trim();
   const classes = ["card", status.isMaxed && v.eligible ? "maxed" : "", !prefs.isTracked ? "untracked" : "", ch.isMaxLevel ? "maxlevel" : ""].join(" ");
-  const meta = [esc(ch.realm), multiFlavor ? esc(flavorLabel(ch.flavor)) : "", esc(formatAgo(nowSec - ch.timestamp))]
+  const meta = [
+    esc(ch.realm),
+    multiFlavor ? esc(flavorLabel(ch.flavor)) : "",
+    esc(formatAgo(nowSec - ch.timestamp)),
+    d.showLevelCoverage && !ch.isMaxLevel ? coverageHtml(v) : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   const editBtn = `<button class="ibtn ibtn-sm" data-action="edit-char" data-key="${esc(ch.key)}" title="Character settings">${icon("more")}</button>`;
@@ -251,8 +345,8 @@ function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, mul
     const xp = Math.round(levels * ch.maxXP);
     if (d.showCountdown) {
       countdown = status.isMaxed
-        ? `<span class="countdown is-maxed" title="Rested XP is at the cap: play this character!">${icon("check")}MAXED</span>`
-        : `<span class="countdown" title="Time until rested XP reaches the cap">${esc(formatDuration(status.hoursUntilMax))}<small>to full</small></span>`;
+        ? `<span class="countdown is-maxed" title="${esc(fullWhenText(v, nowSec))}">${icon("check")}MAXED${status.hoursAtCap >= 1 ? `<small>${esc(formatDuration(status.hoursAtCap))}</small>` : ""}</span>`
+        : `<span class="countdown" title="${esc(fullWhenText(v, nowSec))}">${esc(formatDuration(status.hoursUntilMax))}<small>to full</small></span>`;
     }
     body = `
       ${d.showBar ? barHtml(state, v, false) : ""}
@@ -280,7 +374,7 @@ function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, mul
       <div class="row row-meta">
         <span class="meta" title="Last logout">${meta}</span>
         <span class="spacer"></span>
-        ${d.showRestingIcon && !ch.isMaxLevel ? restBadge(ch, false) : ""}
+        ${d.showRestingIcon && !ch.isMaxLevel ? restBadge(v, false) : ""}
       </div>
       ${body}
     </div>
@@ -293,7 +387,7 @@ function compactRowHtml(state: AppState, ui: UiState, v: CharView): string {
   const d = state.settings.display;
   const tip = ch.isMaxLevel
     ? `${ch.name} · Level ${ch.level} (max level)`
-    : `${ch.name} · Lv ${ch.level} · ${formatPct(status.currentPct)} / ${formatPct(status.maxCap)} · ${countdownText(v)} · ${ch.isResting ? "Inn" : "World"}`;
+    : `${ch.name} · Lv ${ch.level} · ${formatPct(status.currentPct)} / ${formatPct(status.maxCap)} · ${countdownText(v)}${status.isMaxed ? "" : ` (${formatWhen(status.fullAt)})`} · ${ch.isResting ? "Inn" : "World, ¼ speed"}`;
   const classes = ["crow", status.isMaxed && v.eligible ? "maxed" : "", !prefs.isTracked ? "untracked" : "", ch.isMaxLevel ? "maxlevel" : ""].join(" ");
   const right = ch.isMaxLevel
     ? `<span class="crow-max">${icon("crown")}${ch.level}</span>`
@@ -381,7 +475,8 @@ export function renderRoster(state: AppState, ui: UiState, views: CharView[], no
     const multiFlavor = new Set(visible.map((v) => v.ch.flavor)).size > 1;
     list = `<div class="cards">${visible.map((v) => cardHtml(state, ui, v, nowSec, multiFlavor)).join("")}</div>`;
   }
-  return `<div class="roster-inner">${banners}${list}</div>`;
+  const next = visible.length ? playNextHtml(state, ui, visible, nowSec) : "";
+  return `<div class="roster-inner">${banners}${next}${list}</div>`;
 }
 
 export function renderFooter(state: AppState, ui: UiState, nowSec: number): string {
@@ -594,6 +689,8 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
         ${toggle("display.showRestingIcon", d.showRestingIcon, "Inn vs. open world icon", "Zzz = inn / city, tree = open world")}
         ${toggle("display.showRankSelector", d.showRankSelector, "Inline Well Rested rank selector")}
         ${toggle("display.classColoredBars", d.classColoredBars, "Color bars by class", "Off: rested blue, emerald when maxed")}
+        ${toggle("display.showLevelCoverage", d.showLevelCoverage, "How much of the level rested covers", "\"covers 82% of Lv 10\": banked bonus XP vs. XP left this level")}
+        ${toggle("display.showSuggestion", d.showSuggestion, "\"Play next\" suggestion", "Above the list; click it for a timeline of when each character is full")}
       </section>
 
       <section class="group">
@@ -608,6 +705,12 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
       <section class="group">
         <h3>Behavior &amp; alerts</h3>
         ${toggle("behavior.notifyOnMax", b.notifyOnMax, "Notify me when a character is fully rested", "Desktop notification when a character reaches its cap")}
+        <label class="field">
+          <span class="toggle-text">Also notify before it's full<small>A heads-up so you can plan your evening. Uses the same notifications switch.</small></span>
+          <select data-setting="behavior.notifyBeforeHours" ${b.notifyOnMax ? "" : "disabled"}>${NOTIFY_BEFORE_CHOICES.map(
+            (h) => `<option value="${h}" ${b.notifyBeforeHours === h ? "selected" : ""}>${h === 0 ? "Off" : `${h}h before`}</option>`,
+          ).join("")}</select>
+        </label>
         ${ui.isDesktop ? toggle("behavior.launchOnStartup", b.launchOnStartup, `Start with ${osLabel(ui.os)}`, "Starts quietly in the tray when you sign in") : ""}
         ${toggle("behavior.hideUntracked", b.hideUntracked, "Hide benched (untracked) characters")}
         ${toggle("behavior.hideMaxLevel", b.hideMaxLevel, "Hide max-level characters")}

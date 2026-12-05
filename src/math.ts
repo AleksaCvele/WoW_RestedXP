@@ -51,6 +51,12 @@ export interface RestedStatus {
   isMaxed: boolean;
   /** 0..1 progress toward the cap. */
   fractionOfCap: number;
+  /** Unix epoch seconds at which the cap is (or was) reached. */
+  fullAt: number;
+  /** Hours spent at the cap so far: rested XP that could have been earned is lost. 0 if not full. */
+  hoursAtCap: number;
+  /** Hours until full if the character were resting in an inn (same as hoursUntilMax in an inn). */
+  hoursUntilMaxInInn: number;
 }
 
 export function computeRested(input: RestedInput, rank: number, nowSec: number = Date.now() / 1000): RestedStatus {
@@ -63,6 +69,8 @@ export function computeRested(input: RestedInput, rank: number, nowSec: number =
   const hoursUntilMax = hourlyRate > 0 ? remainingPct / hourlyRate : 0;
   // Treat anything within 0.01% of the cap as full (avoids "0m left" flicker).
   const isMaxed = remainingPct < 0.01;
+  const hoursToCapFromSnapshot = hourlyRate > 0 ? Math.max(0, maxCap - saved) / hourlyRate : 0;
+  const innRate = hourlyRatePct(true, rank);
   return {
     currentPct,
     maxCap,
@@ -72,7 +80,45 @@ export function computeRested(input: RestedInput, rank: number, nowSec: number =
     hoursUntilMax: isMaxed ? 0 : hoursUntilMax,
     isMaxed,
     fractionOfCap: maxCap > 0 ? Math.min(1, currentPct / maxCap) : 0,
+    fullAt: input.timestamp + hoursToCapFromSnapshot * 3600,
+    hoursAtCap: isMaxed ? Math.max(0, hoursElapsed - hoursToCapFromSnapshot) : 0,
+    hoursUntilMaxInInn: isMaxed ? 0 : remainingPct / innRate,
   };
+}
+
+export interface LevelCoverage {
+  /** Bonus XP banked right now. */
+  bonusXP: number;
+  /** XP still needed to finish the current level. */
+  remainingXP: number;
+  /** bonusXP / remainingXP; above 1 means the rest of the level is fully covered. */
+  fraction: number;
+}
+
+/**
+ * How much of the rest of the current level the banked rested XP covers. Rested XP is
+ * paid out as bonus XP on top of kill XP, so 100% means every remaining kill this level
+ * is boosted. Null when the addon has no real XP numbers (max level, old data).
+ */
+export function levelCoverage(currentPct: number, xp: number, maxXP: number): LevelCoverage | null {
+  if (!(maxXP > 1) || !(xp >= 0) || xp >= maxXP) return null;
+  const remainingXP = maxXP - xp;
+  const bonusXP = Math.max(0, (currentPct / 100) * maxXP);
+  return { bonusXP, remainingXP, fraction: bonusXP / remainingXP };
+}
+
+/** "today 18:40", "tomorrow 09:05", "Sat 18:40", "Dec 14 18:40" (local time). */
+export function formatWhen(epochSec: number, nowSec: number = Date.now() / 1000): string {
+  const when = new Date(epochSec * 1000);
+  const now = new Date(nowSec * 1000);
+  const time = when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(when) - startOfDay(now)) / 86_400_000);
+  if (days === 0) return `today ${time}`;
+  if (days === 1) return `tomorrow ${time}`;
+  if (days === -1) return `yesterday ${time}`;
+  if (days > 1 && days < 7) return `${when.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+  return `${when.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
 }
 
 /** "2d 14h", "14h 5m", "12m", "<1m" */

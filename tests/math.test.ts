@@ -4,6 +4,7 @@ import {
   formatDuration,
   hourlyRatePct,
   inferWellRestedRank,
+  levelCoverage,
   maxCapPct,
   wellRestedMultiplier,
 } from "../src/math";
@@ -89,6 +90,49 @@ describe("formatDuration", () => {
     [240, "10d"],
   ])("%s hours → %s", (hours, text) => {
     expect(formatDuration(hours)).toBe(text);
+  });
+});
+
+describe("time at the cap, full-at time, inn comparison", () => {
+  const t0 = 1_800_000_000;
+  it("reports when the cap was reached and how long it has been full", () => {
+    // 140% in an inn, rank 0: 10 points at 0.625%/h = 16 h to the 150% cap.
+    const s = computeRested({ restedPct: 140, isResting: true, timestamp: t0 }, 0, t0 + 20 * HOUR);
+    expect(s.isMaxed).toBe(true);
+    expect(s.fullAt).toBe(t0 + 16 * HOUR);
+    expect(s.hoursAtCap).toBeCloseTo(4, 6);
+  });
+
+  it("is not at the cap before fullAt", () => {
+    const s = computeRested({ restedPct: 140, isResting: true, timestamp: t0 }, 0, t0 + 10 * HOUR);
+    expect(s.isMaxed).toBe(false);
+    expect(s.hoursAtCap).toBe(0);
+    expect(s.hoursUntilMax).toBeCloseTo(6, 6);
+  });
+
+  it("tells how much faster an inn would be for an open-world logout", () => {
+    const s = computeRested({ restedPct: 0, isResting: false, timestamp: t0 }, 0, t0);
+    expect(s.hoursUntilMax).toBeCloseTo(960, 6); // 40 days
+    expect(s.hoursUntilMaxInInn).toBeCloseTo(240, 6); // 10 days
+  });
+});
+
+describe("levelCoverage", () => {
+  it("compares banked bonus XP with the XP left in the level", () => {
+    // 50% of a 7600 XP level banked = 3800 bonus XP; 7600 - 2850 = 4750 XP left.
+    const c = levelCoverage(50, 2850, 7600)!;
+    expect(c.bonusXP).toBe(3800);
+    expect(c.remainingXP).toBe(4750);
+    expect(c.fraction).toBeCloseTo(0.8, 6);
+  });
+
+  it("can cover more than the rest of the level", () => {
+    expect(levelCoverage(150, 6000, 7600)!.fraction).toBeGreaterThan(1);
+  });
+
+  it("is unknown without real XP numbers", () => {
+    expect(levelCoverage(50, 0, 1)).toBeNull();
+    expect(levelCoverage(50, 7600, 7600)).toBeNull();
   });
 });
 

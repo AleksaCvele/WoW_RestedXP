@@ -56,6 +56,8 @@ export interface CharacterPrefs {
   removedAt?: number;
   /** Snapshot timestamp we already sent a "fully rested" notification for. */
   notifiedTimestamp?: number;
+  /** Snapshot timestamp we already sent an "almost fully rested" notification for. */
+  notifiedSoonTimestamp?: number;
 }
 
 export type AvatarMode = "class" | "portrait";
@@ -72,11 +74,20 @@ export interface DisplaySettings {
   showRestingIcon: boolean;
   showRankSelector: boolean;
   classColoredBars: boolean;
+  /** "covers 82% of level 10" in the card. */
+  showLevelCoverage: boolean;
+  /** "Play next" suggestion and the full-by timeline above the list. */
+  showSuggestion: boolean;
 }
+
+/** Choices for the "almost fully rested" notification (hours before the cap; 0 = off). */
+export const NOTIFY_BEFORE_CHOICES = [0, 1, 3, 6, 12, 24] as const;
 
 export interface BehaviorSettings {
   sortMode: SortMode;
   notifyOnMax: boolean;
+  /** Also notify this many hours before a character is full (0 = only when full). */
+  notifyBeforeHours: number;
   launchOnStartup: boolean;
   hideUntracked: boolean;
   hideMaxLevel: boolean;
@@ -134,10 +145,13 @@ export const DEFAULT_SETTINGS: Settings = {
     showRestingIcon: true,
     showRankSelector: true,
     classColoredBars: true,
+    showLevelCoverage: true,
+    showSuggestion: true,
   },
   behavior: {
     sortMode: "rested",
     notifyOnMax: true,
+    notifyBeforeHours: 0,
     launchOnStartup: false,
     hideUntracked: false,
     hideMaxLevel: false,
@@ -189,7 +203,14 @@ export function normalizeState(raw: unknown): AppState {
       ? [...new Set(s.characterOrder.filter((k): k is string => typeof k === "string"))]
       : [],
     display: { ...base.settings.display, ...(s.display ?? {}) },
-    behavior: { ...base.settings.behavior, ...behavior, sortMode },
+    behavior: {
+      ...base.settings.behavior,
+      ...behavior,
+      sortMode,
+      notifyBeforeHours: (NOTIFY_BEFORE_CHOICES as readonly number[]).includes(behavior.notifyBeforeHours as number)
+        ? (behavior.notifyBeforeHours as number)
+        : 0,
+    },
     // Unknown styles (e.g. the removed "raceClass" badge) fall back to the class crest.
     avatarMode: AVATAR_MODES.includes(s.avatarMode as AvatarMode) ? (s.avatarMode as AvatarMode) : "class",
   };
