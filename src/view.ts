@@ -6,7 +6,7 @@ import { classIconSvg, icon } from "./icons";
 import { computeRested, formatAgo, formatDuration, formatPct, formatWhen, levelCoverage, type RestedStatus } from "./math";
 import { describeSourcePath, effectiveRank, flavorLabel, isRemoved, prefsFor } from "./sync";
 import type { OsName } from "./platform";
-import { NOTIFY_BEFORE_CHOICES, type AppState, type CharacterPrefs, type DetectedFile, type SortMode, type SyncedCharacter } from "./types";
+import { CORNERS, NOTIFY_BEFORE_CHOICES, type AppState, type CharacterPrefs, type Corner, type DetectedFile, type SortMode, type SyncedCharacter } from "./types";
 import { classInfo, genderLabel, raceInfo } from "./wow";
 
 export interface FileStatus {
@@ -246,7 +246,7 @@ export function renderHeader(state: AppState, views: CharView[]): string {
       </div>
     </div>
     <div class="hdr-actions">
-      <button class="ibtn ${pinned ? "on" : ""}" data-action="toggle-pin" title="${pinned ? "Pinned: stays on top (click to unpin)" : "Unpinned: hides when you click away (click to pin on top)"}" aria-pressed="${pinned}">${icon(pinned ? "pin" : "pinOff")}</button>
+      <button class="ibtn ${pinned ? "on" : ""}" data-action="toggle-pin" title="${pinned ? "Pinned: stays on top (click to unpin)" : state.settings.desktopWidget ? "Desktop widget: other windows can cover it (click to pin on top)" : "Unpinned: hides when you click away (click to pin on top)"}" aria-pressed="${pinned}">${icon(pinned ? "pin" : "pinOff")}</button>
       <button class="ibtn ${custom ? "on" : ""}" data-action="toggle-sort" aria-pressed="${custom}" title="${
         custom ? "Custom order: drag characters to arrange them (click for most rested first)" : "Most rested first (click for your custom order)"
       }">${icon(custom ? "grip" : "sortRested")}</button>
@@ -638,6 +638,31 @@ function updatesSection(state: AppState, ui: UiState): string {
   </section>`;
 }
 
+const CORNER_LABELS: Record<Corner, string> = {
+  "bottom-right": "Bottom right",
+  "bottom-left": "Bottom left",
+  "top-right": "Top right",
+  "top-left": "Top left",
+};
+
+function windowSection(state: AppState, ui: UiState): string {
+  const s = state.settings;
+  const options = CORNERS.map((c) => `<option value="${c}" ${s.corner === c ? "selected" : ""}>${CORNER_LABELS[c]}</option>`).join("");
+  return `<section class="group">
+        <h3>Window</h3>
+        ${toggle(
+          "desktopWidget",
+          s.desktopWidget,
+          "Desktop widget",
+          `Stays open in the corner when you click away, and opens when the app starts${s.behavior.launchOnStartup ? "" : ` (turn on "Start with ${osLabel(ui.os)}" below to have it there after every sign-in)`}. Use the pin to keep it above other windows.`,
+        )}
+        <label class="field">
+          <span class="toggle-text">Screen corner<small>Where the widget sits on your main monitor</small></span>
+          <select data-setting="corner">${options}</select>
+        </label>
+      </section>`;
+}
+
 export function renderSettings(state: AppState, ui: UiState, views: CharView[]): string {
   const s = state.settings;
   const d = s.display;
@@ -702,6 +727,8 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
         ${s.avatarMode === "portrait" ? `<p class="hint">Set a portrait for each character under <b>Characters</b> below: an <code>https://</code> image link, or the folder button to pick an image file. Empty or broken links fall back to the class crest.</p>` : ""}
       </section>
 
+      ${ui.isDesktop ? windowSection(state, ui) : ""}
+
       <section class="group">
         <h3>Behavior &amp; alerts</h3>
         ${toggle("behavior.notifyOnMax", b.notifyOnMax, "Notify me when a character is fully rested", "Desktop notification when a character reaches its cap")}
@@ -711,7 +738,7 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
             (h) => `<option value="${h}" ${b.notifyBeforeHours === h ? "selected" : ""}>${h === 0 ? "Off" : `${h}h before`}</option>`,
           ).join("")}</select>
         </label>
-        ${ui.isDesktop ? toggle("behavior.launchOnStartup", b.launchOnStartup, `Start with ${osLabel(ui.os)}`, "Starts quietly in the tray when you sign in") : ""}
+        ${ui.isDesktop ? toggle("behavior.launchOnStartup", b.launchOnStartup, `Start with ${osLabel(ui.os)}`, s.desktopWidget ? "Opens the desktop widget when you sign in" : "Starts quietly in the tray when you sign in") : ""}
         ${toggle("behavior.hideUntracked", b.hideUntracked, "Hide benched (untracked) characters")}
         ${toggle("behavior.hideMaxLevel", b.hideMaxLevel, "Hide max-level characters")}
         <label class="field">

@@ -1,12 +1,16 @@
 // System tray icon: left-click toggles the widget, right-click opens the menu.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::widget;
 
 const TRAY_ID: &str = "rested-tray";
+const DEFAULT_TOOLTIP: &str = "WoW Rested Tracker";
 /// Windows limits tray tooltips to 127 characters.
 const MAX_TOOLTIP_CHARS: usize = 127;
 
@@ -22,7 +26,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(tauri::include_image!("icons/tray.png"))
-        .tooltip("WoW Rested Tracker")
+        .tooltip(DEFAULT_TOOLTIP)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -55,12 +59,36 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Latest tooltip text from the UI.
+static TOOLTIP: Mutex<String> = Mutex::new(String::new());
+static WIDGET_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// While the widget is open the icon has no tooltip: the mouse is usually still resting
+/// on the icon right after the click, and Windows would pop the tooltip up over the
+/// bottom of the widget. The widget shows the same information anyway.
+fn apply_tooltip<R: Runtime>(app: &AppHandle<R>) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
+    if WIDGET_VISIBLE.load(Ordering::Relaxed) {
+        let _ = tray.set_tooltip(None::<&str>);
+        return;
+    }
+    let text = TOOLTIP.lock().map(|t| t.clone()).unwrap_or_default();
+    let _ = tray.set_tooltip(Some(if text.is_empty() { DEFAULT_TOOLTIP.to_string() } else { text }));
+}
+
+/// Called whenever the widget is shown or hidden.
+pub fn set_widget_visible<R: Runtime>(app: &AppHandle<R>, visible: bool) {
+    WIDGET_VISIBLE.store(visible, Ordering::Relaxed);
+    apply_tooltip(app);
+}
+
 /// e.g. "WoW Rested Tracker — 3/9 Fully Rested"
 #[tauri::command]
 pub fn set_tray_tooltip(app: AppHandle, text: String) -> Result<(), String> {
     let text: String = text.chars().take(MAX_TOOLTIP_CHARS).collect();
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        tray.set_tooltip(Some(text)).map_err(|e| e.to_string())?;
+    if let Ok(mut current) = TOOLTIP.lock() {
+        *current = text;
     }
+    apply_tooltip(&app);
     Ok(())
 }

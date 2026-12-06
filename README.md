@@ -113,6 +113,13 @@ play several clients, you can watch several files at once.
   Patreon, Quit*.
 * **Pin** (📌) keeps it on top of other windows. Unpinned, it hides when you click away,
   like a tray flyout.
+* **Desktop widget** (Settings → Window): the widget stays open in its corner when you click
+  away and opens when the app starts, so with "Start with Windows" it is on your desktop after
+  every sign-in. Pick the **screen corner** there too. Other windows can cover it unless it is pinned;
+  a tray click brings it back to the front.
+* **Tray icon hidden behind ^?** Drag it from the hidden-icons panel onto the taskbar (or turn it
+  on under Windows Settings → Personalization → Taskbar → Other system tray icons), so the
+  panel doesn't sit over the widget for a moment after you click the icon.
 * **Compact view** (☰) switches to slim one-line rows.
 * **Order** (header button next to ☰, or Settings): most rested first by default. Switch to
   *Custom order* to arrange the list yourself: drag a card (or the grip on its left edge)

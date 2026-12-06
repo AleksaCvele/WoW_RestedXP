@@ -1,7 +1,15 @@
 // Thin bridge to the Tauri backend. When the UI is opened in a normal browser
 // (`npm run dev`), a demo implementation with sample characters is used instead.
 
-import type { AppState, DetectedFile, FileReadResult, TrayAction } from "./types";
+import type { AppState, Corner, DetectedFile, FileReadResult, TrayAction } from "./types";
+
+export interface WindowOptions {
+  /** Always on top of other windows. */
+  pinned: boolean;
+  /** Don't hide when the widget loses focus. */
+  keepOpen: boolean;
+  corner: Corner;
+}
 
 /** A downloadable, signature-verified app update. */
 export interface AppUpdate {
@@ -34,12 +42,13 @@ export interface Platform {
   pickImage(): Promise<string | null>;
   readImageDataUrl(path: string): Promise<string>;
   setTrayTooltip(text: string): Promise<void>;
-  /** Resize the widget and anchor it to the bottom-right corner of the primary monitor. */
-  layout(width: number, height: number, pinned: boolean): Promise<void>;
+  /** Resize the widget and anchor it to a corner of the primary monitor. */
+  layout(width: number, height: number, window: WindowOptions): Promise<void>;
   hideWidget(): Promise<void>;
   isWidgetVisible(): Promise<boolean>;
-  /** Called once after the first render; shows the window unless launched with --minimized. */
-  ready(): Promise<void>;
+  /** Called once after the first render; shows the window unless launched with --minimized
+   *  (a desktop widget is shown either way). */
+  ready(desktopWidget: boolean): Promise<void>;
   openUrl(url: string): Promise<void>;
   notify(title: string, body: string): Promise<void>;
   ensureNotificationPermission(): Promise<boolean>;
@@ -95,10 +104,11 @@ async function createTauriPlatform(): Promise<Platform> {
     pickImage: () => invoke<string | null>("pick_portrait_image"),
     readImageDataUrl: (path) => invoke<string>("read_image_data_url", { path }),
     setTrayTooltip: (text) => invoke("set_tray_tooltip", { text }),
-    layout: (width, height, pinned) => invoke("apply_window_layout", { width, height, pinned }),
+    layout: (width, height, w) =>
+      invoke("apply_window_layout", { width, height, pinned: w.pinned, keepOpen: w.keepOpen, corner: w.corner }),
     hideWidget: () => invoke("hide_widget"),
     isWidgetVisible: () => getCurrentWindow().isVisible(),
-    ready: () => invoke("widget_ready"),
+    ready: (desktopWidget) => invoke("widget_ready", { desktopWidget }),
     openUrl: (url) => opener.openUrl(url),
     async ensureNotificationPermission() {
       if (await notification.isPermissionGranted()) return true;

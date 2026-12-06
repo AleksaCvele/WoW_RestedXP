@@ -66,6 +66,9 @@ export type ViewMode = "expanded" | "compact";
 /** "rested": most rested first (by group); "manual": the order the user dragged them into. */
 export type SortMode = "rested" | "manual";
 const SORT_MODES: readonly SortMode[] = ["rested", "manual"];
+/** Screen corner the widget is anchored to. */
+export type Corner = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+export const CORNERS: readonly Corner[] = ["bottom-right", "bottom-left", "top-right", "top-left"];
 
 export interface DisplaySettings {
   showBar: boolean;
@@ -102,6 +105,9 @@ export interface Settings {
   avatarMode: AvatarMode;
   viewMode: ViewMode;
   pinned: boolean;
+  /** Desktop widget: stays open when you click away and shows up when the app starts. */
+  desktopWidget: boolean;
+  corner: Corner;
   /** Character keys in the user's custom order (used when sortMode is "manual"). */
   characterOrder: string[];
   /** Rank used for characters set to "Auto" when no rank could be detected. */
@@ -160,6 +166,8 @@ export const DEFAULT_SETTINGS: Settings = {
   avatarMode: "class",
   viewMode: "expanded",
   pinned: false,
+  desktopWidget: false,
+  corner: "bottom-right",
   characterOrder: [],
   defaultWellRestedRank: 0,
   startupPromptDone: false,
@@ -213,6 +221,8 @@ export function normalizeState(raw: unknown): AppState {
     },
     // Unknown styles (e.g. the removed "raceClass" badge) fall back to the class crest.
     avatarMode: AVATAR_MODES.includes(s.avatarMode as AvatarMode) ? (s.avatarMode as AvatarMode) : "class",
+    desktopWidget: s.desktopWidget === true,
+    corner: CORNERS.includes(s.corner as Corner) ? (s.corner as Corner) : "bottom-right",
   };
   const prefs: Record<string, CharacterPrefs> = {};
   for (const [k, v] of Object.entries(r.prefs ?? {})) {

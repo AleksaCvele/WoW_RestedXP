@@ -137,10 +137,13 @@ function updateLayout(): void {
   let height = $("#hdr").offsetHeight + rosterHeight + $("#ftr").offsetHeight + 2;
   if (ui.settingsOpen) height = Math.max(height, SETTINGS_MIN_HEIGHT);
   height = Math.ceil(Math.min(Math.max(height, 160), 900));
-  const key = `${width}x${height}x${state.settings.pinned}`;
+  const { pinned, desktopWidget, corner } = state.settings;
+  const key = `${width}x${height}x${pinned}x${desktopWidget}x${corner}`;
   if (key === lastLayoutKey) return;
   lastLayoutKey = key;
-  platform.layout(width, height, state.settings.pinned).catch((err) => console.error("layout failed", err));
+  platform
+    .layout(width, height, { pinned, keepOpen: desktopWidget, corner })
+    .catch((err) => console.error("layout failed", err));
 }
 
 const portraitLoading = new Set<string>();
@@ -708,7 +711,7 @@ async function boot(): Promise<void> {
     },
   });
   renderAll();
-  await platform.ready();
+  await platform.ready(state.settings.desktopWidget);
 
   await platform.onFileChanged(onFileChanged);
   await platform.onTrayAction(onTrayAction);
