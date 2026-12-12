@@ -3,6 +3,15 @@
 
 import type { AppState, Corner, DetectedFile, FileReadResult, TrayAction } from "./types";
 
+/** Where "WoW characters.csv" goes (see src/export.ts). */
+export interface ExportInfo {
+  /** null = export off */
+  folder: string | null;
+  file: string | null;
+  /** Google Drive for desktop's "My Drive" folder, when installed. */
+  googleDrive: string | null;
+}
+
 export interface WindowOptions {
   /** Always on top of other windows. */
   pinned: boolean;
@@ -42,6 +51,12 @@ export interface Platform {
   pickImage(): Promise<string | null>;
   readImageDataUrl(path: string): Promise<string>;
   setTrayTooltip(text: string): Promise<void>;
+  getExportInfo(): Promise<ExportInfo>;
+  pickExportFolder(): Promise<ExportInfo>;
+  useGoogleDriveExport(): Promise<ExportInfo>;
+  stopExport(): Promise<ExportInfo>;
+  /** Writes "WoW characters.csv" to the export folder; resolves to its path. */
+  writeExport(contents: string): Promise<string>;
   /** Resize the widget and anchor it to a corner of the primary monitor. */
   layout(width: number, height: number, window: WindowOptions): Promise<void>;
   hideWidget(): Promise<void>;
@@ -104,6 +119,11 @@ async function createTauriPlatform(): Promise<Platform> {
     pickImage: () => invoke<string | null>("pick_portrait_image"),
     readImageDataUrl: (path) => invoke<string>("read_image_data_url", { path }),
     setTrayTooltip: (text) => invoke("set_tray_tooltip", { text }),
+    getExportInfo: () => invoke<ExportInfo>("get_export_info"),
+    pickExportFolder: () => invoke<ExportInfo>("pick_export_folder"),
+    useGoogleDriveExport: () => invoke<ExportInfo>("use_google_drive_export"),
+    stopExport: () => invoke<ExportInfo>("stop_export"),
+    writeExport: (contents) => invoke<string>("write_character_export", { contents }),
     layout: (width, height, w) =>
       invoke("apply_window_layout", { width, height, pinned: w.pinned, keepOpen: w.keepOpen, corner: w.corner }),
     hideWidget: () => invoke("hide_widget"),
@@ -217,6 +237,21 @@ async function createBrowserPlatform(): Promise<Platform> {
     },
     async setTrayTooltip(text) {
       document.title = text;
+    },
+    async getExportInfo() {
+      return { folder: null, file: null, googleDrive: null };
+    },
+    async pickExportFolder() {
+      return { folder: null, file: null, googleDrive: null };
+    },
+    async useGoogleDriveExport() {
+      throw new Error("Not available in the browser preview");
+    },
+    async stopExport() {
+      return { folder: null, file: null, googleDrive: null };
+    },
+    async writeExport() {
+      throw new Error("Not available in the browser preview");
     },
     async layout(width) {
       document.documentElement.style.setProperty("--preview-width", `${width}px`);

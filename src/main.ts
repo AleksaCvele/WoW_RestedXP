@@ -3,7 +3,7 @@
 import { APP_NAME, COMPACT_WIDTH, EXPANDED_WIDTH, PATREON_URL, SETTINGS_MIN_HEIGHT, TICK_MS } from "./config";
 import { computeRested, formatDuration, formatPct, formatWhen } from "./math";
 import { esc } from "./html";
-import { createPlatform, type AppUpdate, type Platform } from "./platform";
+import { createPlatform, type AppUpdate, type ExportInfo, type Platform } from "./platform";
 import {
   dropCharactersMissingFromSource,
   effectiveRank,
@@ -15,6 +15,7 @@ import {
 } from "./sync";
 import { normalizeState, type AppState, type DetectedFile, type SortMode, type TrayAction, type WellRestedSetting } from "./types";
 import { enableReorder } from "./reorder";
+import { buildCharactersCsv } from "./export";
 import {
   buildViews,
   localPortraitPath,
@@ -197,6 +198,37 @@ function ingestFile(path: string, content: string | null | undefined, error?: st
   return updated;
 }
 
+// ---------------------------------------------------------------------------
+// Character export ("WoW characters.csv")
+
+/** Rewritten at least this often even when nothing changed, so readers see it is current. */
+const EXPORT_REFRESH_MS = 12 * 60 * 60 * 1000;
+let lastExportCsv = "";
+
+async function runExport(force = false): Promise<void> {
+  const ex = ui.export;
+  if (!ex?.info.folder) return;
+  const csv = buildCharactersCsv(state);
+  const stale = !ex.writtenAt || Date.now() - ex.writtenAt > EXPORT_REFRESH_MS;
+  if (!force && !stale && csv === lastExportCsv && !ex.error) return;
+  try {
+    await platform.writeExport(csv);
+    lastExportCsv = csv;
+    ex.writtenAt = Date.now();
+    ex.error = undefined;
+  } catch (err) {
+    ex.error = `Couldn't write the export: ${String(err)}`;
+  }
+  if (ui.settingsOpen) renderDrawer();
+}
+
+async function setExportInfo(info: ExportInfo): Promise<void> {
+  ui.export = { info };
+  lastExportCsv = "";
+  await runExport(true);
+  renderAll();
+}
+
 async function syncAll(): Promise<void> {
   const paths = state.settings.savedVariablesPaths;
   ui.syncing = true;
@@ -213,6 +245,7 @@ async function syncAll(): Promise<void> {
     renderAll();
     tick();
   }
+  await runExport();
 }
 
 function onFileChanged(path: string, content: string): void {
@@ -222,6 +255,7 @@ function onFileChanged(path: string, content: string): void {
   save();
   renderAll();
   tick();
+  void runExport();
 }
 
 /** Applies the backend's list of watched files, dropping characters from removed files. */
@@ -423,6 +457,20 @@ async function onAction(action: string, el: HTMLElement): Promise<void> {
       break;
     case "pick-folder":
       await runDetection(true);
+      break;
+    case "export-pick-folder":
+      await setExportInfo(await platform.pickExportFolder());
+      break;
+    case "export-google-drive":
+      try {
+        await setExportInfo(await platform.useGoogleDriveExport());
+      } catch (err) {
+        if (ui.export) ui.export.error = String(err);
+        renderAll();
+      }
+      break;
+    case "export-stop":
+      await setExportInfo(await platform.stopExport());
       break;
     case "pick-file": {
       const file = await platform.pickSavedVariablesFile();
@@ -715,6 +763,11 @@ async function boot(): Promise<void> {
 
   await platform.onFileChanged(onFileChanged);
   await platform.onTrayAction(onTrayAction);
+  if (platform.isDesktop) {
+    const info = await platform.getExportInfo().catch(() => null);
+    if (info) ui.export = { info };
+    window.setInterval(() => void runExport(), 60 * 60 * 1000);
+  }
   await syncAll();
 
   if (platform.isDesktop) {

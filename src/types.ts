@@ -31,6 +31,10 @@ export interface SyncedCharacter {
   isResting: boolean;
   isMaxLevel: boolean;
   xpDisabled: boolean;
+  /** Talent spec ("Fury"): the chosen specialization or the tree with the most points. */
+  spec?: string;
+  /** Points per talent tree, e.g. "31/20/0" (talent-tree clients only). */
+  talents?: string;
   /** Unix epoch seconds of the snapshot (logout / reload time) */
   timestamp: number;
   /** Game client folder the data came from, e.g. "_forever_", "_classic_era_" */

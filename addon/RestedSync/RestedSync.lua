@@ -102,6 +102,40 @@ local function restedPoint(entry)
   }
 end
 
+-- Talent spec: the chosen specialization on clients that have one, otherwise the talent
+-- tree with the most points. Returns spec name and points per tree ("31/20/0"), or nil
+-- (no talents yet, or the client hasn't loaded them).
+local function getSpec()
+  local getSpecIndex = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+  local specIndex = safeCall(getSpecIndex)
+  if type(specIndex) == "number" and specIndex > 0 and type(GetSpecializationInfo) == "function" then
+    local _, specName = GetSpecializationInfo(specIndex)
+    if nonEmpty(specName) then return specName, nil end
+  end
+
+  local tabs = safeCall(GetNumTalentTabs)
+  if type(tabs) ~= "number" or tabs <= 0 then return nil end
+  local points, bestName, bestPoints, total = {}, nil, 0, 0
+  for i = 1, tabs do
+    -- Classic Era: name, icon, pointsSpent, ...  Wrath/Cata: id, name, description, icon, pointsSpent, ...
+    local r1, r2, r3, r4, r5 = GetTalentTabInfo(i)
+    local tabName, spent
+    if type(r1) == "number" then
+      tabName, spent = r2, r5
+    else
+      tabName, spent = r1, r3
+    end
+    spent = tonumber(spent) or 0
+    points[#points + 1] = spent
+    total = total + spent
+    if spent > bestPoints and nonEmpty(tabName) then
+      bestName, bestPoints = tabName, spent
+    end
+  end
+  if total == 0 then return nil end
+  return bestName, table.concat(points, "/")
+end
+
 -- Returns nil when the client isn't reporting real character data. While logging out,
 -- WoW Forever already answers UnitXPMax() = 0, GetXPExhaustion() = nil,
 -- IsResting() = false and the level from the character list.
@@ -119,6 +153,8 @@ local function buildSnapshot()
   local _, classToken = UnitClass("player")
   local _, raceToken = UnitRace("player")
   local tocVersion = select(4, GetBuildInfo())
+
+  local spec, talents = getSpec()
 
   local restedPct = 0
   if maxXP > 0 then
@@ -138,6 +174,8 @@ local function buildSnapshot()
     maxXP = (maxXP > 0) and maxXP or 1,
     restedPct = restedPct,
     isResting = IsResting() and true or false,  -- true in an inn / capital city ("Zzz")
+    spec = spec,                                -- e.g. "Fury"; nil before talents are spent
+    talents = talents,                          -- points per tree, e.g. "31/20/0"
     isMaxLevel = isMaxLevel,
     xpDisabled = safeCall(IsXPUserDisabled) and true or false,
     timestamp = time(),                         -- Unix epoch in seconds
@@ -160,6 +198,9 @@ local function captureLogin()
 
   local previous = RestedSyncDB[key]
   snapshot.prevLogout = restedPoint(previous)
+  if snapshot.spec == nil and type(previous) == "table" then
+    snapshot.spec, snapshot.talents = previous.spec, previous.talents
+  end
   snapshot.login = restedPoint(snapshot) -- nil at max level (no XP bar)
   if snapshot.login then snapshot.login.isResting = nil end
   RestedSyncDB[key] = snapshot
@@ -182,6 +223,10 @@ local function saveSnapshot()
   if type(previous) == "table" then
     snapshot.login = previous.login
     snapshot.prevLogout = previous.prevLogout
+    if snapshot.spec == nil then
+      -- Talent data can arrive a moment after login: keep the last known spec.
+      snapshot.spec, snapshot.talents = previous.spec, previous.talents
+    end
   end
 
   RestedSyncDB[key] = snapshot
@@ -273,7 +318,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
     return
   end
 
-  -- PLAYER_XP_UPDATE, PLAYER_UPDATE_RESTING, UPDATE_EXHAUSTION
+  -- PLAYER_XP_UPDATE, PLAYER_UPDATE_RESTING, UPDATE_EXHAUSTION and talent changes
   saveSnapshot()
 end)
 
@@ -285,3 +330,7 @@ frame:RegisterEvent("PLAYER_UPDATE_RESTING")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("UPDATE_EXHAUSTION")
 frame:RegisterEvent("PLAYER_LOGOUT")
+-- Talent events differ between game versions; unknown ones are skipped.
+for _, event in ipairs({ "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED" }) do
+  pcall(frame.RegisterEvent, frame, event)
+end

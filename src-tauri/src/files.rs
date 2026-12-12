@@ -5,6 +5,8 @@
 //   * SavedVariables files the user picked in a native dialog or that auto-detection
 //     found (always `.../WTF/Account/<ACCOUNT>/SavedVariables/*.lua`), and
 //   * portrait images the user picked in a native dialog.
+// The only file it writes outside its own config folder is "WoW characters.csv", in an
+// export folder the user picked in a native dialog (or their Google Drive folder).
 // The list lives in its own file that the UI cannot write, so even a compromised UI
 // could not use the widget to read arbitrary files.
 
@@ -29,6 +31,9 @@ const MAX_STATE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SAVED_VARIABLES_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
+/// Fixed name of the character export; the UI only supplies the contents.
+const EXPORT_FILE: &str = "WoW characters.csv";
+const MAX_EXPORT_BYTES: usize = 1024 * 1024;
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_config_dir().map_err(|e| e.to_string())
@@ -58,6 +63,8 @@ pub fn has_extension(path: &Path, allowed: &[&str]) -> bool {
 struct AllowedData {
     saved_variables: BTreeSet<String>,
     images: BTreeSet<String>,
+    /// Folder "WoW characters.csv" is written to; None = export off.
+    export_folder: Option<String>,
 }
 
 #[derive(Default)]
@@ -152,6 +159,17 @@ impl AllowedFiles {
 
     fn is_image_allowed(&self, path: &str) -> bool {
         self.data.lock().is_ok_and(|d| d.images.contains(path))
+    }
+
+    fn export_folder(&self) -> Option<String> {
+        self.data.lock().ok().and_then(|d| d.export_folder.clone())
+    }
+
+    fn set_export_folder(&self, folder: Option<String>) {
+        if let Ok(mut d) = self.data.lock() {
+            d.export_folder = folder;
+        }
+        self.persist();
     }
 }
 
@@ -367,4 +385,105 @@ pub fn read_image_data_url(allowed: State<'_, AllowedFiles>, path: String) -> Re
         "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     ))
+}
+
+// ---------------------------------------------------------------------------
+// Character export ("WoW characters.csv")
+
+/// The "My Drive" folder of Google Drive for desktop, if it is installed.
+fn google_drive_folder() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    {
+        // Drive for desktop mounts a virtual drive (G: by default) with a "My Drive" folder.
+        for letter in b'D'..=b'Z' {
+            candidates.push(PathBuf::from(format!("{}:\\My Drive", letter as char)));
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            candidates.push(Path::new(&home).join("Google Drive").join("My Drive"));
+            candidates.push(Path::new(&home).join("Google Drive"));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        let cloud = Path::new(&home).join("Library").join("CloudStorage");
+        if let Ok(entries) = fs::read_dir(&cloud) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().starts_with("GoogleDrive-") {
+                    candidates.push(entry.path().join("My Drive"));
+                }
+            }
+        }
+    }
+    candidates.into_iter().find(|p| p.is_dir())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportInfo {
+    /// Folder the export is written to; None = export off.
+    folder: Option<String>,
+    /// Full path of the export file, when the export is on.
+    file: Option<String>,
+    /// Google Drive for desktop's "My Drive" folder, when found.
+    google_drive: Option<String>,
+}
+
+fn export_info(allowed: &AllowedFiles) -> ExportInfo {
+    let folder = allowed.export_folder();
+    ExportInfo {
+        file: folder.as_ref().map(|f| Path::new(f).join(EXPORT_FILE).to_string_lossy().to_string()),
+        folder,
+        google_drive: google_drive_folder().map(|p| p.to_string_lossy().to_string()),
+    }
+}
+
+#[tauri::command(async)]
+pub fn get_export_info(allowed: State<'_, AllowedFiles>) -> ExportInfo {
+    export_info(&allowed)
+}
+
+/// Native folder picker for the export folder.
+#[tauri::command(async)]
+pub fn pick_export_folder(app: AppHandle, allowed: State<'_, AllowedFiles>) -> ExportInfo {
+    let picked = widget::with_blur_hide_suppressed(&app, || {
+        app.dialog()
+            .file()
+            .set_title("Choose a folder for \"WoW characters.csv\" (e.g. in Google Drive)")
+            .blocking_pick_folder()
+    });
+    if let Some(path) = picked.and_then(|p| p.into_path().ok()) {
+        allowed.set_export_folder(Some(path.to_string_lossy().to_string()));
+    }
+    export_info(&allowed)
+}
+
+/// Exports to Google Drive for desktop's "My Drive" folder (found by the backend).
+#[tauri::command(async)]
+pub fn use_google_drive_export(allowed: State<'_, AllowedFiles>) -> Result<ExportInfo, String> {
+    let folder = google_drive_folder().ok_or("Google Drive for desktop was not found")?;
+    allowed.set_export_folder(Some(folder.to_string_lossy().to_string()));
+    Ok(export_info(&allowed))
+}
+
+#[tauri::command(async)]
+pub fn stop_export(allowed: State<'_, AllowedFiles>) -> ExportInfo {
+    allowed.set_export_folder(None);
+    export_info(&allowed)
+}
+
+/// Writes "WoW characters.csv" to the export folder; returns its path.
+#[tauri::command(async)]
+pub fn write_character_export(allowed: State<'_, AllowedFiles>, contents: String) -> Result<String, String> {
+    let folder = allowed.export_folder().ok_or("Export is off")?;
+    if contents.len() > MAX_EXPORT_BYTES {
+        return Err("Export is too large".into());
+    }
+    let folder = PathBuf::from(folder);
+    if !folder.is_dir() {
+        return Err(format!("Folder not found: {}", folder.display()));
+    }
+    let path = folder.join(EXPORT_FILE);
+    write_atomic(&path, contents.as_bytes())?;
+    Ok(path.to_string_lossy().to_string())
 }

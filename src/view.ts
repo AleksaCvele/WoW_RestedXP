@@ -5,9 +5,10 @@ import { esc } from "./html";
 import { classIconSvg, icon } from "./icons";
 import { computeRested, formatAgo, formatDuration, formatPct, formatWhen, levelCoverage, type RestedStatus } from "./math";
 import { describeSourcePath, effectiveRank, flavorLabel, isRemoved, prefsFor } from "./sync";
-import type { OsName } from "./platform";
+import type { ExportInfo, OsName } from "./platform";
 import { CORNERS, NOTIFY_BEFORE_CHOICES, type AppState, type CharacterPrefs, type Corner, type DetectedFile, type SortMode, type SyncedCharacter } from "./types";
 import { classInfo, genderLabel, raceInfo } from "./wow";
+import { EXPORT_FILE_NAME } from "./export";
 
 export interface FileStatus {
   state: "ok" | "missing" | "error";
@@ -30,6 +31,14 @@ export interface UiState {
   update: UpdateStatus;
   /** The "full by" timeline under the "Play next" bar is expanded. */
   timelineOpen?: boolean;
+  export?: ExportStatus;
+}
+
+export interface ExportStatus {
+  info: ExportInfo;
+  /** Epoch ms of the last successful write. */
+  writtenAt?: number;
+  error?: string;
 }
 
 export interface UpdateStatus {
@@ -324,11 +333,12 @@ function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, mul
   const info = classInfo(ch.classToken);
   const d = state.settings.display;
   const race = raceInfo(ch.race, ch.faction);
-  const who = `${genderLabel(ch.gender)} ${race.name} ${info.name}`.trim();
+  const who = `${genderLabel(ch.gender)} ${race.name} ${ch.spec ? `${ch.spec} ` : ""}${info.name}${ch.talents ? ` (${ch.talents})` : ""}`.trim();
   const classes = ["card", status.isMaxed && v.eligible ? "maxed" : "", !prefs.isTracked ? "untracked" : "", ch.isMaxLevel ? "maxlevel" : ""].join(" ");
   const meta = [
     esc(ch.realm),
     multiFlavor ? esc(flavorLabel(ch.flavor)) : "",
+    ch.spec ? esc(ch.spec) : "",
     esc(formatAgo(nowSec - ch.timestamp)),
     d.showLevelCoverage && !ch.isMaxLevel ? coverageHtml(v) : "",
   ]
@@ -645,6 +655,36 @@ const CORNER_LABELS: Record<Corner, string> = {
   "top-left": "Top left",
 };
 
+function exportSection(ui: UiState): string {
+  const ex = ui.export;
+  const info = ex?.info;
+  let status: string;
+  if (!info?.folder) {
+    status = `<p class="hint">Writes <code>${EXPORT_FILE_NAME}</code> (name, realm, class, level, spec, talents, last updated) after every sync, so other tools can read your characters. Put it in your Google Drive folder and it syncs to the cloud.</p>`;
+  } else {
+    const when = ex?.writtenAt ? `Updated ${new Date(ex.writtenAt).toLocaleString()}` : "Not written yet";
+    status = `<p class="hint">Writing to <code>${esc(info.file ?? info.folder)}</code>. ${esc(when)}.</p>${
+      ex?.error ? `<p class="hint warn">${esc(ex.error)}</p>` : ""
+    }`;
+  }
+  const drive = info?.googleDrive && info.folder !== info.googleDrive
+    ? `<button class="btn primary" data-action="export-google-drive" title="${esc(info.googleDrive)}">${icon("folder")}Google Drive</button>`
+    : "";
+  const noDrive = info && !info.googleDrive && !info.folder
+    ? `<p class="hint">Google Drive for desktop wasn't found. Install it, or pick any folder.</p>`
+    : "";
+  return `<section class="group">
+        <h3>Character export</h3>
+        ${status}
+        ${noDrive}
+        <div class="btn-row">
+          ${drive}
+          <button class="btn" data-action="export-pick-folder">${icon("folder")}${info?.folder ? "Change folder…" : "Choose folder…"}</button>
+          ${info?.folder ? `<button class="btn" data-action="export-stop">Stop export</button>` : ""}
+        </div>
+      </section>`;
+}
+
 function windowSection(state: AppState, ui: UiState): string {
   const s = state.settings;
   const options = CORNERS.map((c) => `<option value="${c}" ${s.corner === c ? "selected" : ""}>${CORNER_LABELS[c]}</option>`).join("");
@@ -728,6 +768,8 @@ export function renderSettings(state: AppState, ui: UiState, views: CharView[]):
       </section>
 
       ${ui.isDesktop ? windowSection(state, ui) : ""}
+
+      ${ui.isDesktop ? exportSection(ui) : ""}
 
       <section class="group">
         <h3>Behavior &amp; alerts</h3>

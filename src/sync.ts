@@ -114,6 +114,8 @@ function toCharacter(entry: LuaTable, fallbackKey: string, source: SourceInfo, s
     isResting: bool(entry.isResting),
     isMaxLevel: bool(entry.isMaxLevel),
     xpDisabled: bool(entry.xpDisabled),
+    spec: str(entry.spec) || undefined,
+    talents: str(entry.talents) || undefined,
     timestamp,
     flavor: source.flavor,
     account: source.account,
@@ -186,7 +188,8 @@ export function mergeCharacters(state: AppState, incoming: SyncedCharacter[]): M
       existing.timestamp !== ch.timestamp ||
       existing.restedXP !== ch.restedXP ||
       existing.level !== ch.level ||
-      existing.isResting !== ch.isResting;
+      existing.isResting !== ch.isResting ||
+      existing.spec !== ch.spec;
     state.characters[ch.key] = ch;
     const prefs = ensurePrefs(state, ch.key);
 
