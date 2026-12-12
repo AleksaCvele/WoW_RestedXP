@@ -29,6 +29,7 @@ RestedSyncDB = {
 		["restedPct"] = 67.052631578947,
 		["restedXP"] = 10192,
 		["schema"] = 2,
+		["talentInfo"] = "tabs:nil traits:none specs:nil",
 		["timestamp"] = 1798110400,
 		["toc"] = 16001,
 		["xp"] = 5300,

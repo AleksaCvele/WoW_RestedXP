@@ -290,36 +290,6 @@ local function getSpec()
   return nil, nil, note
 end
 
--- Names of the talent-related game functions this client has, worked out once per
--- session and saved while no spec can be read, so support for new clients can be added.
--- Blizzard API functions are CamelCase globals (GetTalentInfo) or live in C_ tables
--- (C_ClassTalents.GetActiveConfigID); names with "_" are the game's own UI code.
-local talentApiList
-local function listTalentApis()
-  if talentApiList then return talentApiList end
-  local names = {}
-  local function matches(name)
-    return name:find("Talent") or name:find("Speciali") or name:find("Trait")
-  end
-  for key, value in pairs(_G) do
-    if type(key) == "string" then
-      if type(value) == "function" and not key:find("_") and matches(key) then
-        names[#names + 1] = key
-      elseif type(value) == "table" and key:sub(1, 2) == "C_" and matches(key) then
-        for fnName, fn in pairs(value) do
-          if type(fnName) == "string" and type(fn) == "function" then
-            names[#names + 1] = key .. "." .. fnName
-          end
-        end
-      end
-    end
-  end
-  table.sort(names)
-  talentApiList = table.concat(names, " ")
-  if #talentApiList > 4000 then talentApiList = talentApiList:sub(1, 4000) end
-  return talentApiList
-end
-
 -- Copies the last known spec into a new snapshot that has none (talent data can arrive
 -- a moment after login), unless that spec was only the class name.
 local function keepPreviousSpec(snapshot, previous)
@@ -369,7 +339,6 @@ local function buildSnapshot()
     spec = spec,                                -- e.g. "Fury"; nil before talents are spent
     talents = talents,                          -- points per tree, e.g. "31/20/0"
     talentInfo = talentInfo,                    -- what the client reported, for troubleshooting
-    talentApis = (spec == nil) and listTalentApis() or nil, -- talent functions the client has
     isMaxLevel = isMaxLevel,
     xpDisabled = safeCall(IsXPUserDisabled) and true or false,
     timestamp = time(),                         -- Unix epoch in seconds

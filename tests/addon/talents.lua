@@ -97,7 +97,6 @@ tabs = { { "Arms", 0 }, { "Fury", 0 }, { "Protection", 0 } }
 RestedSyncDB["Kro-Vek"].spec, RestedSyncDB["Kro-Vek"].talents = "Warrior", nil
 fire("PLAYER_TALENT_UPDATE")
 check(entry().spec == nil, "class name kept as spec: " .. tostring(entry().spec))
-check(entry().talentApis and entry().talentApis:find("GetTalentTabInfo"), "talentApis is " .. tostring(entry().talentApis))
 check(entry().talentInfo == "tabs:3 0/0/0 traits:none spec:1=Warrior specs:nil", "talentInfo is " .. tostring(entry().talentInfo))
 tabs = { { "Arms", 0 }, { "Fury", 0 }, { "Protection", 3 } }
 fire("CHARACTER_POINTS_CHANGED")
@@ -147,7 +146,6 @@ C_Traits = {
 fire("TRAIT_CONFIG_UPDATED", 77)
 check(entry().spec == "Protection" and entry().talents == "1/0/3", "Forever tree: " .. tostring(entry().spec) .. " " .. tostring(entry().talents))
 check(entry().talentInfo == "tabs:0 traits:3/currency 1/0/3 spec:1=Warrior specs:1=Warrior", "talentInfo is " .. tostring(entry().talentInfo))
-check(entry().talentApis == nil, "talentApis kept while the spec is known")
 print("ok   WoW Forever: tree with the most points (tree totals)")
 
 groupSpent = { 2, 2, 0 }
