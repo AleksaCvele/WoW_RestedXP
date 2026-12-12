@@ -255,7 +255,8 @@ function onFileChanged(path: string, content: string): void {
   save();
   renderAll();
   tick();
-  void runExport();
+  // WoW writes this file at every logout, exit and /reload: always refresh the export then.
+  void runExport(true);
 }
 
 /** Applies the backend's list of watched files, dropping characters from removed files. */

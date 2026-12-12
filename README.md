@@ -118,11 +118,14 @@ play several clients, you can watch several files at once.
   every sign-in. Pick the **screen corner** there too. Other windows can cover it unless it is pinned;
   a tray click brings it back to the front.
 * **Character export** (Settings → Character export): writes `WoW characters.csv` (name, realm,
-  class, level, spec, talents, last updated, game, rested %) after every sync and at least every
-  12 hours while the app runs. **Google Drive** puts it in Google Drive for desktop's "My Drive"
-  folder, so it syncs to the cloud; or choose any folder. The spec is the talent tree with the most
-  points (or the chosen specialization on newer clients); it needs RestedSync 1.1.0 and one login
-  per character.
+  class, level, spec, talents, last updated, game, rested %) after every sync, every time the game
+  saves (logout, exit, `/reload`) and at least every 12 hours while the app runs. **Google Drive**
+  puts it in Google Drive for desktop's "My Drive" folder, so it syncs to the cloud; or choose any
+  folder.
+* **Talent spec**: each card shows the talent tree with the most points and the class, e.g.
+  "Retribution Paladin" (tied trees are both named, "Holy/Protection"). WoW Forever keeps the three
+  trees in one talent window; other clients use their talent tabs or chosen specialization. Needs
+  RestedSync 1.1.1, talent points spent (level 10+) and one login per character.
 * **Tray icon hidden behind ^?** Drag it from the hidden-icons panel onto the taskbar (or turn it
   on under Windows Settings → Personalization → Taskbar → Other system tray icons), so the
   panel doesn't sit over the widget for a moment after you click the icon.

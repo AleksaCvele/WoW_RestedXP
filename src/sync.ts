@@ -98,11 +98,15 @@ function toCharacter(entry: LuaTable, fallbackKey: string, source: SourceInfo, s
 
   const maxXP = Math.max(1, num(entry.maxXP, 1));
   const restedXP = Math.max(0, num(entry.restedXP));
+  const classToken = str(entry.class, "WARRIOR").toUpperCase();
+  // RestedSync 1.1.0 could save the class itself ("Paladin") as the spec on WoW Forever.
+  const spec = str(entry.spec);
+  const realSpec = spec && spec.toUpperCase() !== classToken ? spec : undefined;
   return {
     key: characterKey(source.flavor, fallbackKey),
     name,
     realm,
-    classToken: str(entry.class, "WARRIOR").toUpperCase(),
+    classToken,
     race: str(entry.race, "Human"),
     gender: num(entry.gender, 2),
     faction: str(entry.faction),
@@ -114,8 +118,8 @@ function toCharacter(entry: LuaTable, fallbackKey: string, source: SourceInfo, s
     isResting: bool(entry.isResting),
     isMaxLevel: bool(entry.isMaxLevel),
     xpDisabled: bool(entry.xpDisabled),
-    spec: str(entry.spec) || undefined,
-    talents: str(entry.talents) || undefined,
+    spec: realSpec,
+    talents: realSpec ? str(entry.talents) || undefined : undefined,
     timestamp,
     flavor: source.flavor,
     account: source.account,

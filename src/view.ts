@@ -338,7 +338,8 @@ function cardHtml(state: AppState, ui: UiState, v: CharView, nowSec: number, mul
   const meta = [
     esc(ch.realm),
     multiFlavor ? esc(flavorLabel(ch.flavor)) : "",
-    ch.spec ? esc(ch.spec) : "",
+    // "Protection Paladin": the talent tree with the most points, then the class.
+    esc(ch.spec ? `${ch.spec} ${info.name}` : info.name),
     esc(formatAgo(nowSec - ch.timestamp)),
     d.showLevelCoverage && !ch.isMaxLevel ? coverageHtml(v) : "",
   ]

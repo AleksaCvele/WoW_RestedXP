@@ -102,38 +102,230 @@ local function restedPoint(entry)
   }
 end
 
--- Talent spec: the chosen specialization on clients that have one, otherwise the talent
--- tree with the most points. Returns spec name and points per tree ("31/20/0"), or nil
--- (no talents yet, or the client hasn't loaded them).
-local function getSpec()
-  local getSpecIndex = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
-  local specIndex = safeCall(getSpecIndex)
-  if type(specIndex) == "number" and specIndex > 0 and type(GetSpecializationInfo) == "function" then
-    local _, specName = GetSpecializationInfo(specIndex)
-    if nonEmpty(specName) then return specName, nil end
+-- The three talent trees of each class, in the talent window's order (left to right).
+local TREE_NAMES = {
+  WARRIOR = { "Arms", "Fury", "Protection" },
+  PALADIN = { "Holy", "Protection", "Retribution" },
+  HUNTER = { "Beast Mastery", "Marksmanship", "Survival" },
+  ROGUE = { "Assassination", "Combat", "Subtlety" },
+  PRIEST = { "Discipline", "Holy", "Shadow" },
+  SHAMAN = { "Elemental", "Enhancement", "Restoration" },
+  MAGE = { "Arcane", "Fire", "Frost" },
+  WARLOCK = { "Affliction", "Demonology", "Destruction" },
+  DRUID = { "Balance", "Feral", "Restoration" },
+}
+
+-- WoW Forever keeps all three trees in one C_Traits class tree; the talent window shows
+-- each as a display group. Returns points spent per tree (left to right), the client's
+-- own tree names where it gives them, and a note; or nil and a note.
+local function getTraitTrees()
+  if not (C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits
+      and C_Traits.GetConfigInfo and C_Traits.GetGroupDisplayInfoByTreeID) then
+    return nil, nil, "traits:none"
+  end
+  local configID = safeCall(C_ClassTalents.GetActiveConfigID)
+  if type(configID) ~= "number" or configID <= 0 then return nil, nil, "traits:noconfig" end
+  local config = safeCall(C_Traits.GetConfigInfo, configID)
+  local treeID = type(config) == "table" and type(config.treeIDs) == "table" and config.treeIDs[1]
+  if not treeID then return nil, nil, "traits:notree" end
+  local groups = safeCall(C_Traits.GetGroupDisplayInfoByTreeID, treeID)
+  if type(groups) ~= "table" or #groups == 0 then return nil, nil, "traits:nogroups" end
+
+  local spent, names, indexOf, ids = {}, {}, {}, {}
+  for i, group in ipairs(groups) do
+    spent[i] = 0
+    names[i] = nonEmpty(group.name)
+    ids[i] = group.groupID
+    if group.groupID then indexOf[group.groupID] = i end
   end
 
-  local tabs = safeCall(GetNumTalentTabs)
-  if type(tabs) ~= "number" or tabs <= 0 then return nil end
-  local points, bestName, bestPoints, total = {}, nil, 0, 0
-  for i = 1, tabs do
-    -- Classic Era: name, icon, pointsSpent, ...  Wrath/Cata: id, name, description, icon, pointsSpent, ...
-    local r1, r2, r3, r4, r5 = GetTalentTabInfo(i)
-    local tabName, spent
-    if type(r1) == "number" then
-      tabName, spent = r2, r5
-    else
-      tabName, spent = r1, r3
-    end
-    spent = tonumber(spent) or 0
-    points[#points + 1] = spent
-    total = total + spent
-    if spent > bestPoints and nonEmpty(tabName) then
-      bestName, bestPoints = tabName, spent
+  -- Points per tree as the talent window counts them.
+  local source
+  local infos = C_Traits.GetGroupCurrencyInfo and safeCall(C_Traits.GetGroupCurrencyInfo, configID, ids)
+  if type(infos) == "table" then
+    for _, info in ipairs(infos) do
+      local i = type(info) == "table" and indexOf[info.traitNodeGroupID]
+      local currency = i and type(info.currencyInfos) == "table" and info.currencyInfos[1]
+      if currency and type(currency.spent) == "number" then
+        spent[i] = currency.spent
+        source = "currency"
+      end
     end
   end
-  if total == 0 then return nil end
-  return bestName, table.concat(points, "/")
+  -- Otherwise add up the ranks bought in each tree's talents.
+  if not source and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo then
+    local nodeIDs = safeCall(C_Traits.GetTreeNodes, treeID)
+    if type(nodeIDs) == "table" then
+      for _, nodeID in ipairs(nodeIDs) do
+        local node = safeCall(C_Traits.GetNodeInfo, configID, nodeID)
+        if type(node) == "table" and type(node.groupIDs) == "table" then
+          local rank = tonumber(node.activeRank or node.ranksPurchased or node.currentRank) or 0
+          for _, groupID in ipairs(node.groupIDs) do
+            local i = indexOf[groupID]
+            if i then
+              spent[i] = spent[i] + rank
+              break
+            end
+          end
+        end
+      end
+      source = "nodes"
+    end
+  end
+  return spent, names, "traits:" .. #groups .. "/" .. tostring(source)
+end
+
+-- The tree with the most points ("Protection"); trees tied for the most are joined
+-- ("Holy/Protection"); nil before any point is spent.
+local function topTree(spent, names)
+  local best, top = {}, 0
+  for i, points in ipairs(spent) do
+    if points > top then
+      best, top = { names[i] }, points
+    elseif points == top and points > 0 then
+      best[#best + 1] = names[i]
+    end
+  end
+  if top == 0 then return nil end
+  return table.concat(best, "/")
+end
+
+-- True when `name` is just the player's class ("Paladin"), which some clients (WoW
+-- Forever) report as the "specialization" before any talents are chosen.
+local function isClassName(name)
+  if type(name) ~= "string" then return false end
+  local className, classToken = UnitClass("player")
+  return name == className or string.upper(name) == classToken
+end
+
+-- Talent spec: the talent tree with the most points, otherwise the chosen specialization
+-- on clients without talent trees. Returns the spec name and points per tree
+-- ("31/20/0"), both nil when there are no talents yet (or the client hasn't loaded them),
+-- and a short note of what the client reported ("tabs:3 0/0/0 free:2 spec:1=Paladin"),
+-- kept to diagnose missing specs.
+local function getSpec()
+  local notes = {}
+  local bestName, talents
+
+  local tabs = safeCall(GetNumTalentTabs)
+  if type(tabs) == "number" and tabs > 0 then
+    local points, bestPoints, total = {}, 0, 0
+    for i = 1, tabs do
+      -- Classic Era: name, icon, pointsSpent, ...  Wrath/Cata: id, name, description, icon, pointsSpent, ...
+      local ok, r1, r2, r3, r4, r5 = pcall(GetTalentTabInfo, i)
+      local tabName, spent
+      if not ok then
+        tabName, spent = nil, 0
+      elseif type(r1) == "number" then
+        tabName, spent = r2, r5
+      else
+        tabName, spent = r1, r3
+      end
+      spent = tonumber(spent) or 0
+      points[#points + 1] = spent
+      total = total + spent
+      if spent > bestPoints and nonEmpty(tabName) then
+        bestName, bestPoints = tabName, spent
+      end
+    end
+    notes[#notes + 1] = "tabs:" .. tabs .. " " .. table.concat(points, "/")
+    if total > 0 and bestName then talents = table.concat(points, "/") else bestName = nil end
+  else
+    notes[#notes + 1] = "tabs:" .. tostring(tabs)
+  end
+
+  -- WoW Forever: one class tree holding the three spec trees.
+  if not bestName then
+    local spent, clientNames, traitNote = getTraitTrees()
+    if spent then
+      local _, classToken = UnitClass("player")
+      local known = TREE_NAMES[classToken]
+      local names = {}
+      for i = 1, #spent do
+        names[i] = (known and #known == #spent and known[i]) or clientNames[i] or ("Tree " .. i)
+      end
+      traitNote = traitNote .. " " .. table.concat(spent, "/")
+      bestName = topTree(spent, names)
+      if bestName then talents = table.concat(spent, "/") end
+    end
+    notes[#notes + 1] = traitNote
+  end
+
+  local free = safeCall(UnitCharacterPoints, "player")
+  if type(free) == "number" then notes[#notes + 1] = "free:" .. free end
+
+  local specName
+  local getSpecIndex = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+  local specIndex = safeCall(getSpecIndex)
+  if type(specIndex) == "number" and specIndex > 0 then
+    local getSpecInfo = GetSpecializationInfo
+      or (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo)
+    if type(getSpecInfo) == "function" then
+      local ok, _, name = pcall(getSpecInfo, specIndex)
+      if ok then specName = nonEmpty(name) end
+    end
+    notes[#notes + 1] = "spec:" .. specIndex .. "=" .. tostring(specName)
+    if isClassName(specName) then specName = nil end
+  end
+
+  -- Every specialization the class offers, e.g. "specs:3=Holy,Protection,Retribution".
+  local numSpecs = safeCall(GetNumSpecializations)
+  if type(numSpecs) == "number" and numSpecs > 0 then
+    local getSpecInfo = GetSpecializationInfo
+      or (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo)
+    local specNames = {}
+    for i = 1, math.min(numSpecs, 6) do
+      local ok, _, name = false, nil, nil
+      if type(getSpecInfo) == "function" then ok, _, name = pcall(getSpecInfo, i) end
+      specNames[#specNames + 1] = (ok and nonEmpty(name)) or "?"
+    end
+    notes[#notes + 1] = "specs:" .. numSpecs .. "=" .. table.concat(specNames, ",")
+  else
+    notes[#notes + 1] = "specs:" .. tostring(numSpecs)
+  end
+
+  local note = table.concat(notes, " ")
+  if bestName then return bestName, talents, note end
+  if specName then return specName, nil, note end
+  return nil, nil, note
+end
+
+-- Names of the talent-related game functions this client has, worked out once per
+-- session and saved while no spec can be read, so support for new clients can be added.
+-- Blizzard API functions are CamelCase globals (GetTalentInfo) or live in C_ tables
+-- (C_ClassTalents.GetActiveConfigID); names with "_" are the game's own UI code.
+local talentApiList
+local function listTalentApis()
+  if talentApiList then return talentApiList end
+  local names = {}
+  local function matches(name)
+    return name:find("Talent") or name:find("Speciali") or name:find("Trait")
+  end
+  for key, value in pairs(_G) do
+    if type(key) == "string" then
+      if type(value) == "function" and not key:find("_") and matches(key) then
+        names[#names + 1] = key
+      elseif type(value) == "table" and key:sub(1, 2) == "C_" and matches(key) then
+        for fnName, fn in pairs(value) do
+          if type(fnName) == "string" and type(fn) == "function" then
+            names[#names + 1] = key .. "." .. fnName
+          end
+        end
+      end
+    end
+  end
+  table.sort(names)
+  talentApiList = table.concat(names, " ")
+  if #talentApiList > 4000 then talentApiList = talentApiList:sub(1, 4000) end
+  return talentApiList
+end
+
+-- Copies the last known spec into a new snapshot that has none (talent data can arrive
+-- a moment after login), unless that spec was only the class name.
+local function keepPreviousSpec(snapshot, previous)
+  if snapshot.spec ~= nil or type(previous) ~= "table" then return end
+  if previous.spec == nil or isClassName(previous.spec) then return end
+  snapshot.spec, snapshot.talents = previous.spec, previous.talents
 end
 
 -- Returns nil when the client isn't reporting real character data. While logging out,
@@ -154,7 +346,7 @@ local function buildSnapshot()
   local _, raceToken = UnitRace("player")
   local tocVersion = select(4, GetBuildInfo())
 
-  local spec, talents = getSpec()
+  local spec, talents, talentInfo = getSpec()
 
   local restedPct = 0
   if maxXP > 0 then
@@ -176,6 +368,8 @@ local function buildSnapshot()
     isResting = IsResting() and true or false,  -- true in an inn / capital city ("Zzz")
     spec = spec,                                -- e.g. "Fury"; nil before talents are spent
     talents = talents,                          -- points per tree, e.g. "31/20/0"
+    talentInfo = talentInfo,                    -- what the client reported, for troubleshooting
+    talentApis = (spec == nil) and listTalentApis() or nil, -- talent functions the client has
     isMaxLevel = isMaxLevel,
     xpDisabled = safeCall(IsXPUserDisabled) and true or false,
     timestamp = time(),                         -- Unix epoch in seconds
@@ -198,9 +392,7 @@ local function captureLogin()
 
   local previous = RestedSyncDB[key]
   snapshot.prevLogout = restedPoint(previous)
-  if snapshot.spec == nil and type(previous) == "table" then
-    snapshot.spec, snapshot.talents = previous.spec, previous.talents
-  end
+  keepPreviousSpec(snapshot, previous)
   snapshot.login = restedPoint(snapshot) -- nil at max level (no XP bar)
   if snapshot.login then snapshot.login.isResting = nil end
   RestedSyncDB[key] = snapshot
@@ -223,10 +415,7 @@ local function saveSnapshot()
   if type(previous) == "table" then
     snapshot.login = previous.login
     snapshot.prevLogout = previous.prevLogout
-    if snapshot.spec == nil then
-      -- Talent data can arrive a moment after login: keep the last known spec.
-      snapshot.spec, snapshot.talents = previous.spec, previous.talents
-    end
+    keepPreviousSpec(snapshot, previous)
   end
 
   RestedSyncDB[key] = snapshot
@@ -331,6 +520,7 @@ frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("UPDATE_EXHAUSTION")
 frame:RegisterEvent("PLAYER_LOGOUT")
 -- Talent events differ between game versions; unknown ones are skipped.
-for _, event in ipairs({ "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED" }) do
+for _, event in ipairs({ "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED", "TRAIT_CONFIG_UPDATED", "TRAIT_TREE_CURRENCY_INFO_UPDATED" }) do
   pcall(frame.RegisterEvent, frame, event)
 end

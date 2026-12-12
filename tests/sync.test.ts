@@ -77,6 +77,14 @@ describe("WoW Forever first + last names", () => {
     expect(ch.key).toBe("_forever_|Avendel-Sunward");
   });
 
+  it("reads the talent spec but not the class name saved as one by RestedSync 1.1.0", () => {
+    const [ch] = parseRestedSyncFile(entry(`["spec"] = "Protection", ["talents"] = "0/5/0",`), WIN_PATH).characters;
+    expect(ch.spec).toBe("Protection");
+    expect(ch.talents).toBe("0/5/0");
+    const [bad] = parseRestedSyncFile(entry(`["spec"] = "Paladin",`), WIN_PATH).characters;
+    expect(bad.spec).toBeUndefined();
+  });
+
   it("keeps the same key as entries saved by RestedSync 1.0.0 (last name stored as realm)", () => {
     const [old] = parseRestedSyncFile(entry(`["name"] = "Avendel", ["realm"] = "Sunward",`), WIN_PATH).characters;
     expect(old.key).toBe("_forever_|Avendel-Sunward");
