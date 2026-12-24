@@ -170,4 +170,5 @@ jobs:
             --title "WoW Rested Tracker $GITHUB_REF_NAME" \
             --notes "Windows: download the .exe installer. macOS: the .dmg. WoW addon: RestedSync-*.zip.
           Verify downloads against SHA256SUMS.txt. Installed copies update themselves once this release is published.
+          Windows code signing: this project is applying to SignPath Foundation for free code signing. This release isn't signed yet.
           Code signing policy: https://github.com/$GITHUB_REPOSITORY#code-signing-policy"

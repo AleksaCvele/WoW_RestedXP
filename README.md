@@ -46,7 +46,7 @@ gaining offline.
 
 ## 1. Install the addon
 
-1. Copy the `addon/RestedSync` folder (or unzip `RestedSync-1.0.0.zip`) into your game's
+1. Copy the `addon/RestedSync` folder (or unzip `RestedSync-<version>.zip`) into your game's
    AddOns folder:
 
    | Game | Folder |
@@ -369,12 +369,22 @@ they're merged.
 
 **Privacy.** This program will not transfer any information to other networked systems
 unless specifically requested by the user or the person installing or operating it, with
-one exception: while *Settings → Updates → Install updates automatically* is on (the
-default), it checks this repository's GitHub Releases for signed updates shortly after it
-starts and then every 6 hours. Those requests go to GitHub and contain nothing beyond an
-ordinary download (GitHub sees your IP address). See
-[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
-and [Privacy & policy](#privacy--policy) below.
+two exceptions:
+
+* **Update check.** While *Settings → Updates → Install updates automatically* is on (the
+  default), it checks this repository's GitHub Releases for signed updates shortly after it
+  starts and then every 6 hours. Those requests go to GitHub and contain nothing beyond an
+  ordinary download (GitHub sees your IP address). See
+  [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+* **Microsoft WebView2 (Windows only).** The widget's window is drawn by WebView2, a
+  Microsoft component that is part of Windows 11. If it's missing, the installer downloads
+  it from Microsoft. WebView2 can send diagnostic data to Microsoft, such as crash reports.
+  The optional part follows Windows *Settings → Privacy & security → Diagnostics &
+  feedback*. This project doesn't receive any of it. See
+  [Data and privacy in WebView2](https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy)
+  and [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
+
+See also [Privacy & policy](#privacy--policy) below.
 
 ---
 
@@ -411,7 +421,9 @@ start with `https://`.
 The widget has no telemetry and no accounts. It only goes online to check this
 repository's Releases for signed updates (turn off *Settings → Updates → Install updates
 automatically* to stop the automatic checks), to open links you click, and to load
-portrait links you entered. It only reads the files you point it at.
+portrait links you entered. It only reads the files you point it at. On Windows, the
+Microsoft component that draws its window can send Microsoft diagnostic data; see
+[Code signing policy → Privacy](#code-signing-policy).
 
 The addon contains no URLs, ads, donation requests or monetization, and only uses standard
 Blizzard API functions, in line with Blizzard's UI Add-On Development Policy. (The policy
